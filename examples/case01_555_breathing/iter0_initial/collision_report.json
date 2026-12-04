@@ -1,0 +1,47 @@
+{
+  "zero_interference_pass": false,
+  "total_interference_mm3": 0.77551,
+  "shell_to_shell_interference_mm3": 0.0,
+  "pcb_substrate_interference_mm3": 0.0,
+  "components_interference_mm3": 0.77551,
+  "plug_corridor_interference_mm3": 0.0,
+  "plug_corridor_blocked": false,
+  "colliding_components": [
+    {
+      "designator": "C2",
+      "package": "C0603",
+      "category": "capacitor",
+      "top_shell_interference_mm3": 0.77551,
+      "bottom_shell_interference_mm3": 0.0,
+      "total_interference_mm3": 0.77551,
+      "cause": "boss_collar_interference@MH3",
+      "recommended_eco_move_mm": {
+        "dx_mm": -1.158,
+        "dy_mm": 0.0
+      }
+    }
+  ],
+  "plug_corridor_checks": [
+    {
+      "connector": "J1",
+      "top_shell_block_mm3": 0.0,
+      "bottom_shell_block_mm3": 0.0,
+      "pcb_block_mm3": 0.0,
+      "blocked_volume_mm3": 0.0,
+      "pluggable": true
+    }
+  ],
+  "stackup": {
+    "outer_width_mm": 55.375,
+    "outer_length_mm": 40.135,
+    "outer_height_mm": 16.1,
+    "ext_z0_mm": -4.4,
+    "bot_floor_z_mm": -2.4,
+    "pcb_z0_mm": 0.0,
+    "pcb_z1_mm": 1.6,
+    "split_z_mm": 3.2,
+    "top_ceil_z_mm": 9.7,
+    "ext_z1_mm": 11.7,
+    "max_component_z_mm": 8.1
+  }
+}

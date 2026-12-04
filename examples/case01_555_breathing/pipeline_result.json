@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "project_name": "breathing-led-555",
+  "initial_interference_mm3": 0.77551,
+  "final_interference_mm3": 0.0,
+  "eco_triggered": true,
+  "zero_interference_pass": true,
+  "final_artifacts_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/iter1_eco_resolved",
+  "report_markdown": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/MECHPCB_REPORT.md"
+}

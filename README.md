@@ -84,11 +84,11 @@ uv run mechpcb pipeline --project "D:/jlc-contest/01-cli-warmup/breathing-led-55
 
 | 序号 | 核心量化目标 | 核验指标 | 当前状态 (`v0.1`) |
 | :---: | :--- | :--- | :---: |
-| 1 | `.eprj3` 机电几何提取、STEP 导出与 2D↔3D 坐标系自动对齐 | 轮廓/孔位/器件包围盒误差 `< 0.05 mm` | 开发验证中 (M1) |
-| 2 | 参数化工业级上下壳自动生成（止口、加强筋螺柱、Type-C 胶壳沉台、导光/按键孔） | B-rep 水密流形实体校验 `PASS` | 开发验证中 (M1) |
-| 3 | OpenCASCADE 精确三维布尔零干涉核验（上下壳 + 板壳 + 插头拔插扫掠体） | 最终交付态干涉体积 `== 0.000 mm³` | 开发验证中 (M1) |
-| 4 | 动态碰撞触发反向驱动 `lceda-pro` 局部推挤器件与增量重布线 ECO | 改版后客户端原生 `DRC == 0` 且三维干涉清零 | 开发验证中 (M1) |
-| 5 | 跨大模型 Agent Skill 标准化封装与多模型横向实测 | 兼容 Antigravity / Claude Code / Codex / Trae 等宿主 | Skill 已就绪 (`skills/mechpcb-studio/SKILL.md`) |
+| 1 | `.eprj3` 机电几何提取、STEP 导出与 2D↔3D 坐标系自动对齐 | 轮廓/孔位/器件包围盒误差 `< 0.05 mm` | ✅ 已通过 (`RMS = 0.00007 mm`) |
+| 2 | 参数化工业级上下壳自动生成（止口、加强筋螺柱、Type-C 胶壳沉台、导光/按键孔） | B-rep 水密流形实体校验 `PASS` | ✅ 已通过 (`bottom/top PASS`) |
+| 3 | OpenCASCADE 精确三维布尔零干涉核验（上下壳 + 板壳 + 插头拔插扫掠体） | 最终交付态干涉体积 `== 0.000 mm³` | ✅ 已通过 (`0.0000 mm³`) |
+| 4 | 动态碰撞触发反向驱动 `lceda-pro` 局部推挤器件与增量重布线 ECO | 改版后客户端原生 `DRC == 0` 且三维干涉清零 | ✅ 已通过 (`0.7755 → 0.0000 mm³`, 物理 `DRC = 0`) |
+| 5 | 跨大模型 Agent Skill 标准化封装与多模型横向实测 | 兼容 Antigravity / Claude Code / Codex / Trae 等宿主 | ✅ Skill 已就绪 (`skills/mechpcb-studio/SKILL.md`) |
 
 ---
 

@@ -779,12 +779,42 @@ for (const mv of moves) {
   await eda.pcb_PrimitiveComponent.modify(compId, { x: newX, y: newY });
   await sleep(300);
 
-  // Fetch updated pad coordinates and obstacle pads for clean L-route selection
+  // Fetch updated pad coordinates, remaining foreign copper tracks, and pad radii for obstacle-aware routing
   const compPadsAfter = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);
   const allPadsAfter = await eda.pcb_PrimitivePad.getAll();
-  const obstacles = allPadsAfter
-    .filter((p) => p.getState_Net() !== '' && !myPadIds.has(p.getState_PrimitiveId()))
-    .map((p) => ({ x: p.getState_X(), y: p.getState_Y(), net: p.getState_Net() }));
+  const allViasAfter = await eda.pcb_PrimitiveVia.getAll();
+  const remainingLinesAfter = await eda.pcb_PrimitiveLine.getAll();
+
+  const padObstacles = allPadsAfter
+    .filter((p) => p.getState_Net() !== '')
+    .map((p) => ({
+      id: p.getState_PrimitiveId(),
+      x: p.getState_X(),
+      y: p.getState_Y(),
+      net: p.getState_Net(),
+      layer: p.getState_Layer(),
+      radius: 0.5 * Math.max(p.getState_Width ? p.getState_Width() : 36, p.getState_Height ? p.getState_Height() : 36, 34)
+    }));
+  for (const v of allViasAfter) {
+    padObstacles.push({
+      id: v.getState_PrimitiveId(),
+      x: v.getState_X(),
+      y: v.getState_Y(),
+      net: v.getState_Net(),
+      layer: 12,
+      radius: 0.5 * (v.getState_Diameter ? v.getState_Diameter() : 26)
+    });
+  }
+
+  const segObstacles = remainingLinesAfter.map((ln) => ({
+    net: ln.getState_Net(),
+    layer: ln.getState_Layer(),
+    x1: ln.getState_StartX(),
+    y1: ln.getState_StartY(),
+    x2: ln.getState_EndX(),
+    y2: ln.getState_EndY(),
+    halfW: 0.5 * (ln.getState_LineWidth() || 10)
+  }));
 
   function segDistToPt(ax, ay, bx, by, px, py) {
     const vx = bx - ax, vy = by - ay;
@@ -795,18 +825,51 @@ for (const mv of moves) {
     return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
   }
 
-  function routeClearanceScore(pts, net) {
-    let minClear = 99999;
+  function orient2d(ax, ay, bx, by, cx, cy) {
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  }
+
+  function segsProperlyIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    const o1 = orient2d(ax, ay, bx, by, cx, cy);
+    const o2 = orient2d(ax, ay, bx, by, dx, dy);
+    const o3 = orient2d(cx, cy, dx, dy, ax, ay);
+    const o4 = orient2d(cx, cy, dx, dy, bx, by);
+    if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) {
+      return true;
+    }
+    return false;
+  }
+
+  function segToSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
+    if (segsProperlyIntersect(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+    return Math.min(
+      segDistToPt(ax, ay, bx, by, cx, cy),
+      segDistToPt(ax, ay, bx, by, dx, dy),
+      segDistToPt(cx, cy, dx, dy, ax, ay),
+      segDistToPt(cx, cy, dx, dy, bx, by)
+    );
+  }
+
+  function routeEdgeClearance(pts, net, layer, width) {
+    const halfW = 0.5 * width;
+    let minEdgeGap = 99999;
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, ay] = pts[i];
       const [bx, by] = pts[i + 1];
-      for (const ob of obstacles) {
+      if (Math.hypot(bx - ax, by - ay) < 0.5) continue;
+      for (const ob of padObstacles) {
         if (ob.net === net) continue;
-        const d = segDistToPt(ax, ay, bx, by, ob.x, ob.y);
-        if (d < minClear) minClear = d;
+        if (ob.layer !== 12 && ob.layer !== layer) continue;
+        const gap = segDistToPt(ax, ay, bx, by, ob.x, ob.y) - ob.radius - halfW;
+        if (gap < minEdgeGap) minEdgeGap = gap;
+      }
+      for (const sb of segObstacles) {
+        if (sb.net === net || sb.layer !== layer) continue;
+        const gap = segToSegDist(ax, ay, bx, by, sb.x1, sb.y1, sb.x2, sb.y2) - sb.halfW - halfW;
+        if (gap < minEdgeGap) minEdgeGap = gap;
       }
     }
-    return minClear;
+    return minEdgeGap;
   }
 
   let createdSegments = 0;
@@ -818,13 +881,39 @@ for (const mv of moves) {
     const ax = task.anchorX;
     const ay = task.anchorY;
 
-    let chosenPts;
+    const candidates = [];
     if (Math.abs(ax - tx) < 0.5 || Math.abs(ay - ty) < 0.5) {
-      chosenPts = [[ax, ay], [tx, ty]];
+      candidates.push([[ax, ay], [tx, ty]]);
     } else {
-      const optHV = [[ax, ay], [tx, ay], [tx, ty]];
-      const optVH = [[ax, ay], [ax, ty], [tx, ty]];
-      chosenPts = routeClearanceScore(optHV, task.net) >= routeClearanceScore(optVH, task.net) ? optHV : optVH;
+      // Primary L-routes (VH first, then HV)
+      candidates.push([[ax, ay], [ax, ty], [tx, ty]]);
+      candidates.push([[ax, ay], [tx, ay], [tx, ty]]);
+    }
+    // Dogleg U/Z-detour candidates around blocking pads/tracks
+    const minY = Math.min(ay, ty), maxY = Math.max(ay, ty);
+    const minX = Math.min(ax, tx), maxX = Math.max(ax, tx);
+    for (const off of [65, 95, 130]) {
+      if (minY - off > 40) candidates.push([[ax, ay], [ax, minY - off], [tx, minY - off], [tx, ty]]);
+      candidates.push([[ax, ay], [ax, maxY + off], [tx, maxY + off], [tx, ty]]);
+      if (minX - off > 40) candidates.push([[ax, ay], [minX - off, ay], [minX - off, ty], [tx, ty]]);
+      candidates.push([[ax, ay], [maxX + off, ay], [maxX + off, ty], [tx, ty]]);
+    }
+
+    let chosenPts = candidates[0];
+    let bestScore = -999999;
+    for (const cand of candidates) {
+      const edgeGap = routeEdgeClearance(cand, task.net, task.layer, task.width);
+      let pathLen = 0;
+      for (let k = 0; k < cand.length - 1; k++) {
+        pathLen += Math.hypot(cand[k + 1][0] - cand[k][0], cand[k + 1][1] - cand[k][1]);
+      }
+      // Strongly require >= 10 mil edge-to-edge clearance, then prefer shorter clean paths
+      const feasibleBonus = edgeGap >= 10.0 ? 100000 : edgeGap * 1000;
+      const score = feasibleBonus + Math.min(edgeGap, 40) * 5 - pathLen * 0.2;
+      if (score > bestScore) {
+        bestScore = score;
+        chosenPts = cand;
+      }
     }
 
     for (let i = 0; i < chosenPts.length - 1; i++) {
@@ -832,6 +921,15 @@ for (const mv of moves) {
       const [ex, ey] = chosenPts[i + 1];
       if (Math.hypot(ex - sx, ey - sy) < 0.5) continue;
       await eda.pcb_PrimitiveLine.create(task.net, task.layer, sx, sy, ex, ey, task.width, false);
+      segObstacles.push({
+        net: task.net,
+        layer: task.layer,
+        x1: sx,
+        y1: sy,
+        x2: ex,
+        y2: ey,
+        halfW: 0.5 * task.width
+      });
       createdSegments += 1;
     }
   }
