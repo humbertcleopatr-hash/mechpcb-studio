@@ -1,0 +1,136 @@
+# `MechPCB Studio` 项目状态、进度与跨 Agent 接力全量手册 (`HANDOFF_STATUS.md`)
+
+> **最后更新时间**：`2026-12-05`
+> **当前版本**：`MechPCB Studio v0.2.0`（已完成 **M0 / M1 / M2 / M3** 全部开发与实测验证，即将进入 **M4 多模型横向跑分与演示视频交付阶段**）
+> **设计用途**：无论你是在**同一个 AI 工具中开启新对话框**，还是**跨宿主切换 AI Agent**（Google Antigravity / Cursor Ultra / Claude Code / Codex / 豆包工作），只需阅读本文件即可在 60 秒内掌握项目的完整状态、技术架构、已验证数据、本机环境铁律与下一步精确执行动作。
+
+---
+
+## 一、赛事与立项核心信息（已锁定不可更改）
+
+| 项目维度 | 官方登记/实测信息 |
+| :--- | :--- |
+| **赛事名称** | 《嘉立创EDA AI驱动硬件开发工具生态热身赛》（`2026.12.03 – 2027.02.12`） |
+| **参赛赛道** | **AI Agent 赛道**（须接入大模型 + 多模型横向实测兼容性加分） |
+| **官网已提交立项名称** | **`MechPCB板壳三维零干涉协同智能体`**（因立项表单限 20 字，仓库全称为 `MechPCB Studio`） |
+| **GitHub 公开仓库** | `https://github.com/humbertcleopatr-hash/mechpcb-studio`（账号：`humbertcleopatr-hash`） |
+| **README 必留话题标签** | `#嘉立创EDA AI生态热身赛` |
+| **官网已登记 10 家兼容大模型厂商** | `Google`、`OpenAI`、`Anthropic`、`xAI`、`ByteDance`、`DeepSeek`、`Zhipu AI`、`Alibaba`、`Moonshot AI`、`StepFun` |
+| **本地工作区结构** | 主工作区 `D:\jlc-contest`（全英文无空格路径）；正式参赛代码库 `D:\jlc-contest\03-mechpcb-studio` |
+
+---
+
+## 二、里程碑总体进度 (`M0` – `M4`)
+
+- [x] **M0：赛事调研、本机 CLI 冒烟验证、赛道锁定与纯英文工作区迁移**（`2026-12-04` 完成）
+  - 彻底移除旧中文路径 `D:\立创开源赛事`，规范化为 `D:\jlc-contest`。
+  - 验证官方客户端 `D:/LCEDA/Professional/lceda-pro.exe` (`v4.1.105.0339a6cd`) 无头会话正常。
+- [x] **M1：`MechPCB Studio v0.1.0` 初代端到端闭环原型构建**（`2026-12-04` 完成）
+  - 完成热身与沙盒工程 `D:/jlc-contest/01-cli-warmup/breathing-led-555/breathing-led-555.eprj3`（`validate=0`, `lint=100/100`, 原生 `GND` 覆铜, 原生物理 `DRC=0`, 导出 20 实体 `PCB.step`）。
+  - 跑通 **Case 01 (`case01_555_breathing`)**：`RMS = 0.00007 mm` 坐标对齐 → OpenCASCADE 检出 `C2` 与 `MH3` 螺柱压环干涉 `0.77551 mm³` → 反向驱动 `lceda-pro` 平移 `C2 (-1.158 mm)` 并自动绕障重布线 → 复测原生物理 `DRC = 0` 且三维干涉 `0.0000 mm³`。
+- [x] **M2：GitHub 公开建仓推送 & 嘉立创官网正式提交报名立项**（`2026-12-05` 完成）
+  - 建立公开仓库 `https://github.com/humbertcleopatr-hash/mechpcb-studio` 并保持连续功能级 Git Commit 历史。
+  - 用户已在嘉立创立创开源硬件平台成功提交立项表单（归档见 `D:/jlc-contest/02-proposals/M2_OFFICIAL_REGISTRATION_FINAL.md`）。
+- [x] **M3：`MechPCB Studio v0.2.0` 进阶能力全量实现与三大标准测试案例闭环验证**（`2026-12-05` 完成）
+  - 升级支持 `rounded_rect` 圆角/多边形异形板框提取（严格对齐嘉立创 v4 `TPcbSinglePolygon` 7 元素 `["R", x, y, w, h, rot, cornerRadius]` 规范）。
+  - 升级支持 3 种工业外壳拓扑：`standard`（紧凑上下壳）、`desktop_tilt`（`15°–35°` 桌面倾角仪器壳，底部自动镂空减重防翘曲裙边）、`flange_mount`（带 M4 腰型孔工业壁挂耳），以及 `screw_boss` / `snap_fit` / `hybrid` 卡扣+D型切边螺柱混合紧固。
+  - 升级支持板载交互与热结构特征：**一体式 3D 打印 U 型悬臂弹性按键 (`Cantilever Button`)**、**OLED 阶梯倒角视窗**、**高发热芯片正上方对流散热百叶槽**、**Type-C `12.8×7.0 mm` 胶壳沉台与 `1.65 mm` 自由舌片插拔扫掠校验**。
+  - 实现 **3 类机电装配死穴自动诊断与修复 (`diagnostics.py` + `interference_solver.py`)** 及 **违反 Z 轴物理极限的数学不等式证明安全拦截器**。
+  - 实现 **双平台一键量产包导出 (`Gerber_JLCPCB.zip` + UTF-8 转码 `BOM` + `CPL` + 免支撑打印态 `STL` + 装配态 `STEP`)** 及 **嘉立创 `.epcb2` 原生 3D 外壳预览回填 (`TPcbShell` `shellType: "T&B"`)**；并在 `LCEDADriver.invoke` 内置 `--code-file` 大载荷分流机制，彻底解决 Windows 32KB 命令行长度上限 (`WinError 206`)。
+  - 全部跑通并归档 **Case 01 / Case 02 / Case 03（含 3A 死穴修复与 3B 限高拦截）**，100% 覆盖官网立项书承诺的全部 4 类正常/异常验收样例！
+- [ ] **M4：10 家大模型横向兼容性跑分归档 & 演示视频录制终审提交（当前下一步！）**
+  - [ ] 按 `examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md` 在 **Cursor Ultra** 与 **豆包工作** 中依次切换其余 **9 家登记模型厂商** 跑通标准测试集并提交实测日志。
+  - [ ] 在嘉立创 EDA 专业版 GUI 中打开回填后的 `.eprj3` 录制 **2D 改板前后对比 + 3D 板壳同屏预览 + 异常拦截演示视频**（简介带 `#嘉立创EDA AI生态热身赛`），在官网提交终审作品。
+
+---
+
+## 三、代码库目录与核心模块全景图 (`D:\jlc-contest\03-mechpcb-studio`)
+
+```text
+03-mechpcb-studio/
+├── AGENTS.md / CLAUDE.md              # 任意 AI Agent 自动加载入口规则
+├── README.md                          # 赛事主中文文档（含 #嘉立创EDA AI生态热身赛 与目标验收表）
+├── pyproject.toml                     # uv Python 3.12 包配置 (build123d>=0.10.0)
+├── docs/
+│   └── HANDOFF_STATUS.md              # 本文件：跨会话/跨 Agent 状态与接力手册
+├── skills/
+│   └── mechpcb-studio/SKILL.md        # 跨模型通用 Agent Skill 定义
+├── src/mechpcb/
+│   ├── __init__.py                    # 版本号 v0.2.0
+│   ├── schema.py                      # 统一机电中间表示 MecadIR (mechpcb_ir/0.2) 数据模型
+│   ├── lceda_driver.py                # 官方原生 lceda-pro CLI 驱动器（自动会话销毁 + >8KB --code-file 分流）
+│   ├── ecad_bridge.py                 # .eprj3/.epcb2 解析、STEP 导出、2D↔3D 最小二乘校准、局部绕障 ECO 改板引擎
+│   ├── mcad_generator.py              # OpenCASCADE 参数化外壳生成器（标准/倾角/挂耳、悬臂按键、OLED窗、百叶窗、沉台）
+│   ├── diagnostics.py                 # 3 类机电装配死穴检测器 + Z 轴高度栈物理不可行数学证明器
+│   ├── interference_solver.py         # OpenCASCADE 三维布尔求交门禁 + 死穴/碰撞自动 ECO 闭环编排器
+│   ├── deliverable_packager.py        # Gerber/BOM/CPL 制造包导出 + .epcb2 原生 TPcbShell 3D 外壳回填器
+│   ├── report_renderer.py             # 中文工程核验报告与物理拦截报告生成器
+│   └── cli.py                         # 统一确定性 CLI 入口 (`uv run mechpcb ...`)
+└── examples/
+    ├── boards/                        # 可复现实验板生成脚本与源 .eprj3 工程
+    │   ├── build_case02_board.js / finalize_case02_board.py / oled-control-panel/
+    │   └── build_case03_trap_board.js / finalize_case03_trap_board.py / trap-control-board/
+    ├── case01_555_breathing/          # 标准案例 1（正常样例 2）：螺柱三维碰撞 -> 反向推挤 C2 闭环
+    ├── case02_oled_control_panel/     # 标准案例 2（正常样例 1）：R3.0圆角 + 25°桌面倾角 OLED 整机 + 双制造包 + 回填
+    ├── case03_trap_diagnosis_and_guard/
+    │   ├── subcase_a_traps/           # 标准案例 3A（异常样例 1）：3 类装配死穴全检出 + 自动推挤 J1 至板边闭环
+    │   ├── subcase_b_height_guard/    # 标准案例 3B（异常样例 2）：6.0mm 矛盾限高数学证明安全拦截 + 3 折中方案
+    │   └── renders/                   # 修复前后 2D PCB 与 3D 插头干涉/百叶窗对比渲染图
+    └── multi_model_eval/
+        └── VENDOR_MATRIX_AND_RUNBOOK.md # 10 家模型厂商实测状态矩阵与一键复制评测 Prompt
+```
+
+---
+
+## 四、三大标准测试案例（4 大验收场景）实测硬指标速查
+
+| 案例编号 | 对应立项书验收场景 | 输入工程 | 核心实测指标 | 核验报告路径 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Case 01** | **正常样例 2**：动态螺柱碰撞反向改 PCB | `01-cli-warmup/breathing-led-555` | 校准 `RMS=0.00007mm`；检出 `C2@MH3` 碰撞 `0.7755mm³` → 自动平移 `C2 (-1.158mm)` 绕障重连 → **`0.0000mm³` & `DRC=0`** | `examples/case01_555_breathing/MECHPCB_REPORT.md` |
+| **Case 02** | **正常样例 1**：嵌入式交互面板 `25°` 倾角整机生成 | `examples/boards/oled-control-panel` | `R3.0mm` 圆角板 (`59.92×41.88mm`)，校准 `RMS=0.00008mm`；`25°` 倾角底座 + 2 悬臂按键 + OLED 视窗 + 散热槽；导出 `Gerber+BOM+CPL` + `.epcb2` `SHELL` 回填 (`345KB` STEP)；**`0.0000mm³` & `DRC=0`** | `examples/case02_oled_control_panel/MECHPCB_REPORT.md` |
+| **Case 03A** | **异常样例 1**：多重装配死穴自动诊断与修复 | `examples/boards/trap-control-board` | 检出全部 3 项死穴（`J1` 内缩 `4.20mm` 阻挡插头 `91.46mm³`、`MH1` 贴边 `2.53mm`、`U1` `950mW` 密封积热）→ 自动推挤 `J1 (-4.054mm)` 重连 10 段铜线 + `hybrid` 卡扣 + 3 散热百叶 → **`0.0000mm³`、`pluggable=true` & `DRC=0`** | `examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
+| **Case 03B** | **异常样例 2**：违反物理极限矛盾指令拦截 | `01-cli-warmup/breathing-led-555` (`--max-height 6.0`) | Z 栈不等式证明 `14.80mm > 6.00mm`（CNC 极限 `11.20mm`），状态 `REJECTED_PHYSICAL_IMPOSSIBILITY`，拒绝生成穿模假模型并输出 **3 套量化折中方案** | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md` |
+
+---
+
+## 五、本机环境配置与避坑速查（新会话必读！）
+
+1. **嘉立创客户端 CLI 路径与规则**：
+   - 唯一合法路径：`D:/LCEDA/Professional/lceda-pro.exe`（`v4.1.105.0339a6cd`；严禁调用旧版 `C:/Program Files (x86)/...` 或第三方 `easyeda-agent`）。
+   - PowerShell 捕获输出必须加管道：`(& "D:/LCEDA/Professional/lceda-pro.exe" doctor | Out-String).Trim()`；Python 内部统一通过 `mechpcb.lceda_driver.LCEDADriver` 调用。
+   - **严禁关闭 `origin == "user"` 的用户编辑器窗口**！`LCEDADriver.open_session(...)` 已内置 `origin` 安全过滤与自动 `--destroy` 清理。
+2. **Python 虚拟环境与 CLI 启动方式**：
+   - 在 `D:\jlc-contest\03-mechpcb-studio` 目录下直接执行：
+     - 环境自检：`uv run mechpcb doctor`
+     - 查看全部命令：`uv run mechpcb --help` / `uv run mechpcb pipeline --help`
+3. **Git 与网络代理配置**：
+   - 本机代理端口为 `http://127.0.0.1:7897`。仓库 `.git/config` 已配置 `http.proxy` 与 `https.proxy`，直接 `git push origin main` 即可联通 GitHub。
+   - 若在 PowerShell 中调用 `gh` CLI，先执行：`$env:HTTP_PROXY="http://127.0.0.1:7897"; $env:HTTPS_PROXY="http://127.0.0.1:7897"`。
+
+---
+
+## 六、接下来要做什么（M4 阶段逐步行动指南）
+
+### 第一步：横向跑通其余 9 家大模型厂商（拿满专家评审多模型兼容性加分！）
+1. 确保桌面后台开着嘉立创 EDA 专业版（`uv run mechpcb doctor` 返回 `connected: true`）。
+2. 打开 [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](../examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)，复制文末第 3 节的**标准一键评测 Prompt**：
+   - 在 **Cursor Ultra** 中打开 `D:\jlc-contest\03-mechpcb-studio`，依次切换：
+     - `Anthropic`（Claude Opus / Sonnet）
+     - `OpenAI`（GPT-6.2 Sol / ChatGPT Pro）
+     - `xAI`（Grok 4.7）
+   - 在 **豆包工作 (Doubao Work)** 中打开 `D:\jlc-contest\03-mechpcb-studio`，依次切换：
+     - `ByteDance`（豆包 2.1 Pro）
+     - `DeepSeek`（DeepSeek V4 Pro）
+     - `Zhipu AI`（GLM 5.4）
+     - `Alibaba`（Qwen 4 Max）
+     - `Moonshot AI`（Kimi K3.1 Pro）
+     - `StepFun`（Step 5）
+3. 每跑通 2–3 家厂商，用 `git add examples/multi_model_eval/ README.md` 提交一次真实 Git Commit 并推送到 GitHub！
+
+### 第二步：录制 3–5 分钟高清实机演示视频并终审交卷
+1. 演示脚本建议结构（高冲击力 4 幕）：
+   - **第 1 幕（痛点直击）**：展示传统 PCB 画完装不进壳（`C2` 撞螺柱、`J1` 内缩插不进 Type-C 线）。
+   - **第 2 幕（25° 倾角整机一键生成 + EDA 3D 外壳同屏预览）**：演示 `Case 02` 一条命令生成圆角 `25°` 倾角外壳、悬臂按键、Gerber/BOM/CPL，并在嘉立创 EDA 专业版中打开 `eprj3_with_3d_shell` 展示带壳 3D 实时旋转预览。
+   - **第 3 幕（死穴诊断 + 反向驱动嘉立创 CLI 自动改板重布线）**：演示 `Case 03A` 自动把内缩 `4.2mm` 的 Type-C 推至板边、自动重连 10 段走线过原生 DRC、开启散热百叶并达成 `0.0000 mm³` 零干涉。
+   - **第 4 幕（物理极限安全拦截 + 10 大模型家族横评展示）**：演示 `Case 03B` `6.0mm` 矛盾限高被数学不等式精准拦截，最后展示 10 家国内外大模型全绿通过矩阵。
+2. 视频发布简介务必保留 **`#嘉立创EDA AI生态热身赛`**，随后在活动主页提交仓库链接与视频链接完成终审交付！
