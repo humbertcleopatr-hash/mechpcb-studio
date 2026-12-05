@@ -1,0 +1,30 @@
+{
+  "bottom_step": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_bottom.step",
+  "top_step": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_top.step",
+  "assembled_step": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_assembled.step",
+  "bottom_print_stl": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_bottom_print.stl",
+  "top_print_stl": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_top_print.stl",
+  "parametric_script": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial/mcad/enclosure_parametric.py",
+  "bottom_volume_mm3": 8626.292,
+  "top_volume_mm3": 6746.111,
+  "bottom_valid": true,
+  "top_valid": true,
+  "stackup": {
+    "topology": "desktop_tilt",
+    "tilt_deg": 25.0,
+    "fastening_effective": "screw_boss",
+    "cantilever_buttons": true,
+    "thermal_vent_slots": 1,
+    "outer_width_mm": 64.519,
+    "outer_length_mm": 46.485,
+    "outer_height_mm": 36.276,
+    "ext_z0_mm": -26.076,
+    "bot_floor_z_mm": -2.4,
+    "pcb_z0_mm": 0.0,
+    "pcb_z1_mm": 1.6,
+    "split_z_mm": 3.2,
+    "top_ceil_z_mm": 8.2,
+    "ext_z1_mm": 10.2,
+    "max_component_z_mm": 6.6
+  }
+}

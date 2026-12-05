@@ -1,0 +1,32 @@
+{
+  "feasible": false,
+  "status": "REJECTED_PHYSICAL_IMPOSSIBILITY",
+  "target_external_height_mm": 6.0,
+  "min_dfm_closed_height_mm": 14.8,
+  "hard_physical_floor_mm": 11.2,
+  "height_deficit_mm": 8.8,
+  "tallest_component": "J2",
+  "tallest_component_height_mm": 6.5,
+  "mathematical_proof": "Z_stack_min = wall_bot(2.00) + clear_bot(2.40) + pcb_t(1.60) + H_J2(6.50) + airgap(0.30) + wall_top(2.00) = 14.80 mm > H_target(6.00 mm) [deficit = 8.80 mm; absolute CNC thin-wall floor = 11.20 mm].",
+  "alternatives": [
+    {
+      "id": "plan_a_local_skylight",
+      "title": "局部天窗/凸台避让方案（保留 J2）",
+      "achievable_body_height_mm": 11.3,
+      "description": "主体壳高可压至 11.30 mm（薄壁 1.6mm + 底隙 1.2mm），仅在最高器件 J2 (6.50 mm) 正上方开设局部凸台或伸出天窗。"
+    },
+    {
+      "id": "plan_b_low_profile_swap",
+      "title": "立创现货卧贴/超薄器件替换方案（替换 J2）",
+      "achievable_closed_height_mm": 11.3,
+      "description": "将直立高器件 J2 (6.50 mm) 替换为卧贴/贴片矮封装 (2.00 mm)，全封闭整机总高可合法降至 11.30 mm。"
+    },
+    {
+      "id": "plan_c_min_sealed_height",
+      "title": "不改板不破壳的最小合法全封闭壳高方案",
+      "achievable_dfm_height_mm": 14.8,
+      "achievable_cnc_thinwall_height_mm": 11.2,
+      "description": "维持原器件与全封闭顶盖不变，3D 打印标准壁厚(2.0mm)最小合法外高为 14.80 mm，CNC/光敏树脂极限薄壁(1.2mm)物理下限为 11.20 mm。"
+    }
+  ]
+}

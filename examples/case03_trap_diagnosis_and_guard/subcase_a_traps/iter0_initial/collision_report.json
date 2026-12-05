@@ -1,0 +1,73 @@
+{
+  "zero_interference_pass": false,
+  "total_interference_mm3": 91.46081,
+  "shell_to_shell_interference_mm3": 0.0,
+  "pcb_substrate_interference_mm3": 0.0,
+  "components_interference_mm3": 0.0,
+  "plug_corridor_interference_mm3": 91.46081,
+  "plug_corridor_blocked": true,
+  "colliding_components": [],
+  "plug_corridor_checks": [
+    {
+      "connector": "J1",
+      "top_shell_block_mm3": 16.73026,
+      "bottom_shell_block_mm3": 24.88074,
+      "pcb_block_mm3": 49.84981,
+      "blocked_volume_mm3": 91.46081,
+      "pluggable": false
+    }
+  ],
+  "assembly_traps": [
+    {
+      "trap_code": "TRAP_RECESSED_CONNECTOR",
+      "severity": "error",
+      "target": "J1",
+      "measured_mm": 4.204,
+      "limit_mm": 0.65,
+      "deficit_mm": 3.554,
+      "summary": "边缘接口 J1 离 left 板边内缩达 4.20 mm (允许上限 0.65 mm)，外部数据线插头胶壳将被外壳阻挡无法插到底。",
+      "remediation": "eco_push_connector_to_edge",
+      "eco_move_mm": {
+        "dx_mm": -4.054,
+        "dy_mm": 0.0
+      }
+    },
+    {
+      "trap_code": "TRAP_EDGE_STARVED_HOLE",
+      "severity": "error",
+      "target": "MH1",
+      "measured_mm": 2.527,
+      "limit_mm": 3.0,
+      "deficit_mm": 0.473,
+      "summary": "安装孔 MH1 中心距板边仅 2.53 mm (< 螺柱半径 3.00 mm)，常规 Ø6.0 mm 螺柱无壁厚空间。",
+      "remediation": "switch_to_snap_fit_and_trimmed_boss"
+    },
+    {
+      "trap_code": "TRAP_SEALED_THERMAL_HOTSPOT",
+      "severity": "warning",
+      "target": "U1",
+      "measured_mw": 950.0,
+      "limit_mw": 500.0,
+      "summary": "发热功率器件 U1 (估算热耗散 950 mW >= 500 mW) 处于全密封无散热孔壳体中，存在温升积聚风险。",
+      "remediation": "enable_top_convection_louvers"
+    }
+  ],
+  "stackup": {
+    "topology": "standard",
+    "tilt_deg": 0.0,
+    "fastening_effective": "screw_boss",
+    "cantilever_buttons": true,
+    "thermal_vent_slots": 0,
+    "outer_width_mm": 59.947,
+    "outer_length_mm": 40.135,
+    "outer_height_mm": 16.1,
+    "ext_z0_mm": -4.4,
+    "bot_floor_z_mm": -2.4,
+    "pcb_z0_mm": 0.0,
+    "pcb_z1_mm": 1.6,
+    "split_z_mm": 3.2,
+    "top_ceil_z_mm": 9.7,
+    "ext_z1_mm": 11.7,
+    "max_component_z_mm": 8.1
+  }
+}

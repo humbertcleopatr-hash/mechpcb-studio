@@ -1,0 +1,146 @@
+{
+  "ok": true,
+  "working_project_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/trap-control-board",
+  "eco_execution": {
+    "ecoLogs": [
+      {
+        "designator": "J1",
+        "old_pos_mil": [
+          290,
+          700
+        ],
+        "new_pos_mil": [
+          130.39,
+          700
+        ],
+        "ripped_segments": 10,
+        "routed_segments": 10
+      }
+    ],
+    "physicalDrcCategoryCount": 0,
+    "physicalViolations": [],
+    "rawDrcDetails": [
+      {
+        "name": "Netlist Error",
+        "list": [
+          {
+            "name": "Netlist Error",
+            "list": [
+              {
+                "visible": true,
+                "errorType": "Netlist Error",
+                "errorObjType": "Netlist Error",
+                "ruleName": "Import Changes",
+                "ruleTypeName": "Import Changes",
+                "obj1": {
+                  "typeName": "Schematic Netlist",
+                  "suffix": ""
+                },
+                "obj2": {
+                  "typeName": "PCB Netlist",
+                  "suffix": ""
+                },
+                "objs": [
+                  "err0"
+                ],
+                "explanation": {
+                  "str": "PCB and schematic netlist does not match. You can click on the rule name \"Import Changes\" to view the difference.",
+                  "param": {}
+                },
+                "globalIndex": "err0",
+                "parentId": "DRCTab|_|Errors|_|Netlist Error|_|Netlist Error"
+              }
+            ],
+            "count": 1,
+            "title": [
+              "Netlist Error",
+              "(1)"
+            ],
+            "visible": true
+          }
+        ],
+        "visible": true,
+        "count": 1,
+        "title": [
+          "Netlist Error",
+          "(1)"
+        ]
+      }
+    ],
+    "pcb_screenshot_path": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/pcb_after_eco.png",
+    "physical_drc_clean": true
+  },
+  "before_interference_mm3": 91.46081,
+  "after_interference_mm3": 0.0,
+  "zero_interference_pass": true,
+  "physical_drc_clean": true,
+  "mcad_manifest": {
+    "bottom_step": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_bottom.step",
+    "top_step": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_top.step",
+    "assembled_step": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_assembled.step",
+    "bottom_print_stl": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_bottom_print.stl",
+    "top_print_stl": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_top_print.stl",
+    "parametric_script": "D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_parametric.py",
+    "bottom_volume_mm3": 7335.38,
+    "top_volume_mm3": 7303.478,
+    "bottom_valid": true,
+    "top_valid": true,
+    "stackup": {
+      "topology": "standard",
+      "tilt_deg": 0.0,
+      "fastening_effective": "hybrid",
+      "cantilever_buttons": true,
+      "thermal_vent_slots": 3,
+      "outer_width_mm": 59.947,
+      "outer_length_mm": 40.135,
+      "outer_height_mm": 16.1,
+      "ext_z0_mm": -4.4,
+      "bot_floor_z_mm": -2.4,
+      "pcb_z0_mm": 0.0,
+      "pcb_z1_mm": 1.6,
+      "split_z_mm": 3.2,
+      "top_ceil_z_mm": 9.7,
+      "ext_z1_mm": 11.7,
+      "max_component_z_mm": 8.1
+    }
+  },
+  "after_collision_report": {
+    "zero_interference_pass": true,
+    "total_interference_mm3": 0.0,
+    "shell_to_shell_interference_mm3": 0.0,
+    "pcb_substrate_interference_mm3": 0.0,
+    "components_interference_mm3": 0.0,
+    "plug_corridor_interference_mm3": 0.0,
+    "plug_corridor_blocked": false,
+    "colliding_components": [],
+    "plug_corridor_checks": [
+      {
+        "connector": "J1",
+        "top_shell_block_mm3": 0.0,
+        "bottom_shell_block_mm3": 0.0,
+        "pcb_block_mm3": 0.0,
+        "blocked_volume_mm3": 0.0,
+        "pluggable": true
+      }
+    ],
+    "assembly_traps": [],
+    "stackup": {
+      "topology": "standard",
+      "tilt_deg": 0.0,
+      "fastening_effective": "hybrid",
+      "cantilever_buttons": true,
+      "thermal_vent_slots": 3,
+      "outer_width_mm": 59.947,
+      "outer_length_mm": 40.135,
+      "outer_height_mm": 16.1,
+      "ext_z0_mm": -4.4,
+      "bot_floor_z_mm": -2.4,
+      "pcb_z0_mm": 0.0,
+      "pcb_z1_mm": 1.6,
+      "split_z_mm": 3.2,
+      "top_ceil_z_mm": 9.7,
+      "ext_z1_mm": 11.7,
+      "max_component_z_mm": 8.1
+    }
+  }
+}
