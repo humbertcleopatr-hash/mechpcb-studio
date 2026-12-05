@@ -55,6 +55,7 @@ class BoardOutlineSpec:
     thickness_mm: float = 1.6
     corner_radius_mm: float = 0.0
     layers: int = 2
+    shape_kind: str = "rect"  # "rect" | "rounded_rect" | "polygon"
     vertices_mm: list[list[float]] = field(default_factory=list)
 
 
@@ -68,6 +69,7 @@ class MountingHoleSpec:
     drill_dia_mm: float
     pad_dia_mm: float
     screw_standard: str = "M2.5"
+    edge_min_gap_mm: float = 4.0
 
 
 @dataclass
@@ -89,11 +91,21 @@ class ComponentSpec:
     bbox_min_mm: list[float] = field(default_factory=list)
     bbox_max_mm: list[float] = field(default_factory=list)
     edge_facing: str | None = None  # "left" | "right" | "front" | "rear" | None
+    edge_inset_mm: float | None = None
+    power_mw: float = 0.0
+    replaceable_low_profile_h_mm: float | None = None
     locked: bool = False
 
 
 @dataclass
 class EnclosureParams:
+    topology: str = "standard"  # "standard" | "desktop_tilt" | "flange_mount"
+    tilt_deg: float = 0.0
+    fastening: str = "screw_boss"  # "screw_boss" | "snap_fit" | "hybrid"
+    cantilever_buttons: bool = True
+    thermal_vents: bool = True
+    forbid_cutout: bool = False
+    forbid_part_swap: bool = False
     wall_mm: float = 2.0
     clearance_xy_mm: float = 0.30
     bottom_clearance_mm: float = 2.4
@@ -129,7 +141,7 @@ class MecadIR:
     mounting_holes: list[MountingHoleSpec] = field(default_factory=list)
     components: list[ComponentSpec] = field(default_factory=list)
     enclosure_params: EnclosureParams = field(default_factory=EnclosureParams)
-    schema_version: str = "mechpcb_ir/0.1"
+    schema_version: str = "mechpcb_ir/0.2"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -144,7 +156,7 @@ class MecadIR:
     def load(cls, path: str | Path) -> MecadIR:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         return cls(
-            schema_version=raw.get("schema_version", "mechpcb_ir/0.1"),
+            schema_version=raw.get("schema_version", "mechpcb_ir/0.2"),
             project_name=raw["project_name"],
             project_dir=raw["project_dir"],
             eprj3_path=raw["eprj3_path"],

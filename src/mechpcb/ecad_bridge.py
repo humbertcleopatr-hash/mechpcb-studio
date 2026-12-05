@@ -30,8 +30,10 @@ from mechpcb.schema import (
 # Conservative IPC nominal heights (mm) used when a component has no explicit Height attr
 NOMINAL_HEIGHTS_MM: dict[str, float] = {
     "usb_c": 3.20,
+    "oled_display": 4.20,
     "connector": 6.50,
     "button": 5.00,
+    "power_ic": 1.75,
     "ic": 1.75,
     "transistor": 1.10,
     "led": 0.90,
@@ -39,6 +41,13 @@ NOMINAL_HEIGHTS_MM: dict[str, float] = {
     "resistor": 0.60,
     "mounting_hole": 0.0,
     "other": 1.50,
+}
+
+# LCSC in-stock low-profile SMD replacement heights (mm) when height compression is requested
+LOW_PROFILE_ALTERNATIVES_MM: dict[str, float] = {
+    "connector": 2.00,   # Right-angle / SMD wafer connector (2.0 mm vs 6.5 mm vertical header)
+    "capacitor": 0.85,   # Low-profile MLCC / SMD tantalum
+    "button": 2.50,      # Ultra-thin SMD tactile switch (3x4x2.5 mm)
 }
 
 
@@ -138,16 +147,20 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     val = (value or "").upper()
     if des.startswith(("MH", "H")) or ("MOUNT" in pkg) or (pad_count == 1 and drill_mm >= 1.8):
         return "mounting_hole"
+    if "OLED" in pkg or "OLED" in val or "SSD1306" in val or "LCD" in val or des.startswith(("OLED", "LCD", "DISP")):
+        return "oled_display"
     if "USB-C" in pkg or "TYPE-C" in pkg or "USB_C" in pkg or "USB-C" in val:
         return "usb_c"
     if des.startswith(("SW", "KEY", "BTN")) or "SW_" in pkg or "TACT" in pkg:
         return "button"
     if des.startswith(("LED",)) or "LED" in pkg:
         return "led"
-    if des.startswith("D") and ("LED" in val or "CHRG" in val or "BREATH" in val):
+    if des.startswith("D") and ("LED" in val or "CHRG" in val or "BREATH" in val or "PWR" in val or "STAT" in val):
         return "led"
     if des.startswith(("J", "CN", "P")) or "HDR" in pkg or "CONN" in pkg:
         return "connector"
+    if any(k in val or k in pkg for k in ("TP4056", "AMS1117", "LDO", "BUCK", "MP1584", "SY8089", "SOT223")):
+        return "power_ic"
     if des.startswith("U"):
         return "ic"
     if des.startswith("Q"):
@@ -157,6 +170,23 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     if des.startswith("R"):
         return "resistor"
     return "other"
+
+
+def _estimate_power_mw(category: str, package: str, value: str, explicit_mw: Any) -> float:
+    if explicit_mw is not None:
+        try:
+            return float(str(explicit_mw).lower().replace("mw", "").strip())
+        except ValueError:
+            pass
+    val = (value or "").upper()
+    pkg = (package or "").upper()
+    if "TP4056" in val or "TP4056" in pkg:
+        return 950.0  # ~0.95W linear charging dissipation at 5V->3.7V @ 580mA
+    if "AMS1117" in val or "SOT223" in pkg:
+        return 850.0
+    if category == "power_ic":
+        return 750.0
+    return 0.0
 
 
 def _screw_standard_from_drill(drill_mm: float) -> str:
@@ -277,6 +307,13 @@ def extract_mecad_ir(
     step_out_path: str | Path | None = None,
     max_external_height_mm: float | None = None,
     boss_od_mm: float = 6.0,
+    topology: str = "standard",
+    tilt_deg: float = 0.0,
+    fastening: str = "screw_boss",
+    cantilever_buttons: bool = True,
+    thermal_vents: bool = True,
+    forbid_cutout: bool = False,
+    forbid_part_swap: bool = False,
     cli_executable: str | None = None,
 ) -> MecadIR:
     """Parse `.eprj3`/`.epcb2`, export `PCB.step` via native `lceda-pro` CLI,
@@ -403,6 +440,7 @@ def extract_mecad_ir(
         h_mm = _parse_height_mm(explicit_h, nom_h)
         if not explicit_h:
             preliminary_heights[des] = f"{h_mm:.2f}mm"
+        power_mw = _estimate_power_mw(cat, pkg_name, val_str, attrs.get("Power_mW"))
         parsed_items.append(
             {
                 "cid": cid,
@@ -419,6 +457,7 @@ def extract_mecad_ir(
                 "layer_id": int(cbody.get("layerId", 1)),
                 "locked": bool(cbody.get("locked", False)),
                 "height_mm": h_mm,
+                "power_mw": power_mw,
             }
         )
 
@@ -516,6 +555,12 @@ def extract_mecad_ir(
         if item["category"] == "mounting_hole":
             pads = item["pads"]
             pad_dia_mm = max((mil_to_mm(max(p["w"], p["h"])) for p in pads), default=item["max_drill_mm"] + 1.5)
+            edge_gap = min(
+                abs(sx_mm - board_bb.min.X),
+                abs(board_bb.max.X - sx_mm),
+                abs(sy_mm - board_bb.min.Y),
+                abs(board_bb.max.Y - sy_mm),
+            )
             mounting_holes.append(
                 MountingHoleSpec(
                     id=item["designator"],
@@ -526,6 +571,7 @@ def extract_mecad_ir(
                     drill_dia_mm=round(item["max_drill_mm"], 3),
                     pad_dia_mm=round(pad_dia_mm, 3),
                     screw_standard=_screw_standard_from_drill(item["max_drill_mm"]),
+                    edge_min_gap_mm=round(edge_gap, 3),
                 )
             )
             continue
@@ -573,18 +619,24 @@ def extract_mecad_ir(
             bbox_max = [round(sx_mm + body_w_mm / 2.0, 4), round(sy_mm + body_l_mm / 2.0, 4), round(z1, 4)]
             height_mm = round(h_val, 4)
 
-        # Detect board-edge facing direction for connectors (e.g. USB-C)
+        # Detect board-edge facing direction & inset distance for edge connectors (e.g. USB-C)
         edge_facing: str | None = None
+        edge_inset_mm: float | None = None
         if item["category"] in ("usb_c", "connector"):
             gaps = {
-                "left": abs(bbox_min[0] - board_bb.min.X),
-                "right": abs(board_bb.max.X - bbox_max[0]),
-                "front": abs(bbox_min[1] - board_bb.min.Y),
-                "rear": abs(board_bb.max.Y - bbox_max[1]),
+                "left": max(0.0, bbox_min[0] - board_bb.min.X),
+                "right": max(0.0, board_bb.max.X - bbox_max[0]),
+                "front": max(0.0, bbox_min[1] - board_bb.min.Y),
+                "rear": max(0.0, board_bb.max.Y - bbox_max[1]),
             }
             nearest_edge, min_gap = min(gaps.items(), key=lambda kv: kv[1])
-            if min_gap <= 3.0:
+            if item["category"] == "usb_c" or min_gap <= 3.0:
                 edge_facing = nearest_edge
+                edge_inset_mm = round(min_gap, 4)
+
+        low_prof = LOW_PROFILE_ALTERNATIVES_MM.get(item["category"])
+        if low_prof is not None and low_prof >= height_mm:
+            low_prof = None
 
         components.append(
             ComponentSpec(
@@ -605,6 +657,9 @@ def extract_mecad_ir(
                 bbox_min_mm=bbox_min,
                 bbox_max_mm=bbox_max,
                 edge_facing=edge_facing,
+                edge_inset_mm=edge_inset_mm,
+                power_mw=item["power_mw"],
+                replaceable_low_profile_h_mm=low_prof,
                 locked=item["locked"],
             )
         )
@@ -612,9 +667,25 @@ def extract_mecad_ir(
     if sq_errors:
         transform.rms_error_mm = round(math.sqrt(sum(sq_errors) / len(sq_errors)), 5)
 
+    corner_r_mm = mil_to_mm(corner_r_mil)
+    if len(verts_mm) > 5 and corner_r_mm == 0.0:
+        shape_kind = "polygon"
+    elif corner_r_mm > 0.05:
+        shape_kind = "rounded_rect"
+    else:
+        shape_kind = "rect"
+
     enc_params = EnclosureParams(
+        topology=topology,
+        tilt_deg=tilt_deg if topology == "desktop_tilt" and tilt_deg > 0 else (25.0 if topology == "desktop_tilt" else 0.0),
+        fastening=fastening,
+        cantilever_buttons=cantilever_buttons,
+        thermal_vents=thermal_vents,
+        forbid_cutout=forbid_cutout,
+        forbid_part_swap=forbid_part_swap,
         boss_od_mm=boss_od_mm,
         top_clamp_collar_od_mm=boss_od_mm,
+        outer_fillet_r_mm=max(2.5, corner_r_mm + 2.0) if corner_r_mm > 0 else 2.5,
         max_external_height_mm=max_external_height_mm,
     )
 
@@ -632,8 +703,9 @@ def extract_mecad_ir(
             width_mm=round(board_bb.size.X, 4),
             height_mm=round(board_bb.size.Y, 4),
             thickness_mm=board_thickness_mm,
-            corner_radius_mm=mil_to_mm(corner_r_mil),
+            corner_radius_mm=round(corner_r_mm, 4),
             layers=max(copper_layers, 2),
+            shape_kind=shape_kind,
             vertices_mm=verts_mm,
         ),
         transform=transform,

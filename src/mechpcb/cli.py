@@ -1,4 +1,4 @@
-"""Command-line entrypoint for MechPCB Studio (`mechpcb`)."""
+"""Command-line entrypoint for MechPCB Studio (`mechpcb` v0.2)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,28 @@ from pathlib import Path
 import sys
 
 from mechpcb import __version__
+
+
+def _add_enclosure_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--max-height", type=float, default=None, help="Optional max external enclosure height (mm)")
+    p.add_argument("--boss-od", type=float, default=6.0, help="Mounting boss outer diameter (mm)")
+    p.add_argument(
+        "--topology",
+        choices=["standard", "desktop_tilt", "flange_mount"],
+        default="standard",
+        help="Enclosure shell family topology",
+    )
+    p.add_argument("--tilt-deg", type=float, default=0.0, help="Desktop tilt angle in degrees (for desktop_tilt)")
+    p.add_argument(
+        "--fastening",
+        choices=["screw_boss", "snap_fit", "hybrid"],
+        default="screw_boss",
+        help="Shell fastening mechanism",
+    )
+    p.add_argument("--no-cantilever-buttons", action="store_true", help="Use simple button holes instead of cantilever beams")
+    p.add_argument("--no-thermal-vents", action="store_true", help="Disable automatic thermal convection louvers")
+    p.add_argument("--forbid-cutout", action="store_true", help="Forbid top skylight cutouts under tight height constraints")
+    p.add_argument("--forbid-part-swap", action="store_true", help="Forbid low-profile component replacement")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -25,15 +47,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ext.add_argument("--project", required=True, help="Path to .eprj3 folder or file")
     p_ext.add_argument("--out", required=True, help="Output path for mecad_ir.json")
     p_ext.add_argument("--step-out", default=None, help="Optional explicit output path for PCB.step")
-    p_ext.add_argument("--max-height", type=float, default=None, help="Optional max external enclosure height (mm)")
-    p_ext.add_argument("--boss-od", type=float, default=6.0, help="Mounting boss outer diameter (mm)")
+    _add_enclosure_flags(p_ext)
     p_ext.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
     p_gen = sub.add_parser("generate-shell", help="Generate parametric Top & Bottom 3D enclosure (.STEP + .STL)")
     p_gen.add_argument("--ir", required=True, help="Input mecad_ir.json path")
     p_gen.add_argument("--out-dir", required=True, help="Output directory for CAD artifacts")
 
-    p_chk = sub.add_parser("check-collision", help="Run OpenCASCADE 3D boolean interference & plug-sweep check")
+    p_chk = sub.add_parser("check-collision", help="Run OpenCASCADE 3D boolean interference, plug-sweep & trap check")
     p_chk.add_argument("--ir", required=True, help="Input mecad_ir.json path")
     p_chk.add_argument("--mcad-dir", required=True, help="Directory containing generated STEP shells")
     p_chk.add_argument("--out", required=True, help="Output path for collision_report.json")
@@ -45,11 +66,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eco.add_argument("--out-dir", required=True, help="Output directory for post-ECO verification artifacts")
     p_eco.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
-    p_pipe = sub.add_parser("pipeline", help="Run full Extract -> Generate -> Collision Check -> Auto-ECO loop")
+    p_pack = sub.add_parser("pack-manufacture", help="Export JLCPCB Gerber/BOM/CPL and optionally backfill 3D shell to .eprj3")
+    p_pack.add_argument("--project", required=True, help="Target .eprj3 folder or file")
+    p_pack.add_argument("--out-dir", required=True, help="Output directory for Gerber/BOM/CPL")
+    p_pack.add_argument("--ir", default=None, help="Optional mecad_ir.json for 3D shell backfill")
+    p_pack.add_argument("--mcad-manifest", default=None, help="Optional mcad_manifest.json for 3D shell backfill")
+    p_pack.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
+
+    p_pipe = sub.add_parser("pipeline", help="Run full Extract -> Feasibility Guard -> MCAD -> Collision/Trap -> ECO -> Pack loop")
     p_pipe.add_argument("--project", required=True, help="Target .eprj3 folder or file")
     p_pipe.add_argument("--out-dir", required=True, help="Output directory for all artifacts and reports")
-    p_pipe.add_argument("--max-height", type=float, default=None, help="Optional max external enclosure height (mm)")
-    p_pipe.add_argument("--boss-od", type=float, default=6.0, help="Mounting boss outer diameter (mm)")
+    _add_enclosure_flags(p_pipe)
+    p_pipe.add_argument("--pack-manufacture", action="store_true", help="Export Gerber + BOM + CPL via lceda-pro CLI")
+    p_pipe.add_argument("--backfill-shell", action="store_true", help="Backfill TPcbShell 3D preview into .eprj3 copy")
     p_pipe.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
     return parser
@@ -90,6 +119,13 @@ def main(argv: list[str] | None = None) -> int:
             step_out_path=args.step_out,
             max_external_height_mm=args.max_height,
             boss_od_mm=args.boss_od,
+            topology=args.topology,
+            tilt_deg=args.tilt_deg,
+            fastening=args.fastening,
+            cantilever_buttons=not args.no_cantilever_buttons,
+            thermal_vents=not args.no_thermal_vents,
+            forbid_cutout=args.forbid_cutout,
+            forbid_part_swap=args.forbid_part_swap,
             cli_executable=args.cli,
         )
         print(json.dumps({"ok": True, "ir_path": str(Path(args.out).resolve()), "step_path": ir.step_path}, indent=2))
@@ -126,6 +162,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if result.get("ok") else 1
 
+    if args.command == "pack-manufacture":
+        from mechpcb.deliverable_packager import backfill_3d_shell_to_eprj3, export_jlc_production_package
+        from mechpcb.schema import MecadIR
+
+        prod = export_jlc_production_package(args.project, args.out_dir, cli_executable=args.cli)
+        backfill = None
+        if args.ir and args.mcad_manifest:
+            ir = MecadIR.load(args.ir)
+            mcad_m = json.loads(Path(args.mcad_manifest).read_text(encoding="utf-8"))
+            backfill = backfill_3d_shell_to_eprj3(args.project, ir, mcad_m, cli_executable=args.cli)
+        out = {"ok": prod["ok"], "production_package": prod, "shell_backfill": backfill}
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return 0 if prod["ok"] else 1
+
     if args.command == "pipeline":
         from mechpcb.interference_solver import run_full_pipeline
 
@@ -134,10 +184,19 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out_dir,
             max_external_height_mm=args.max_height,
             boss_od_mm=args.boss_od,
+            topology=args.topology,
+            tilt_deg=args.tilt_deg,
+            fastening=args.fastening,
+            cantilever_buttons=not args.no_cantilever_buttons,
+            thermal_vents=not args.no_thermal_vents,
+            forbid_cutout=args.forbid_cutout,
+            forbid_part_swap=args.forbid_part_swap,
+            pack_manufacture=args.pack_manufacture,
+            backfill_shell=args.backfill_shell,
             cli_executable=args.cli,
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
-        return 0 if result.get("ok") else 1
+        return 0 if (result.get("ok") or result.get("interception_pass")) else 1
 
     parser.print_help()
     return 1

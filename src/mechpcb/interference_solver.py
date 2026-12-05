@@ -1,5 +1,6 @@
-"""Module 3 (`interference_solver`): Exact OpenCASCADE 3D B-rep boolean collision
-detector, external cable overmould sweep verifier, and closed-loop ECO orchestrator.
+"""Module 3 (`interference_solver` v0.2): Exact OpenCASCADE 3D B-rep boolean collision
+detector, external cable overmould sweep verifier, assembly trap auto-fixer,
+Z-stackup impossibility guard, and closed-loop ECO orchestrator.
 """
 
 from __future__ import annotations
@@ -12,9 +13,11 @@ from typing import Any
 
 from build123d import Align, Box, Location, Part, import_step
 
+from mechpcb.deliverable_packager import backfill_3d_shell_to_eprj3, export_jlc_production_package
+from mechpcb.diagnostics import check_physical_feasibility, diagnose_assembly_traps
 from mechpcb.ecad_bridge import ECOMoveSpec, apply_eco_moves, extract_mecad_ir
 from mechpcb.mcad_generator import build_enclosure_solids, generate_enclosure
-from mechpcb.report_renderer import write_engineering_report
+from mechpcb.report_renderer import write_engineering_report, write_impossibility_report
 from mechpcb.schema import ComponentSpec, MecadIR
 
 VOL_TOL_MM3: float = 1e-4
@@ -24,7 +27,6 @@ def _safe_intersect_volume(shape_a: Any, shape_b: Any) -> float:
     """Compute exact OpenCASCADE boolean intersection volume `(shape_a & shape_b)` in mm³."""
     bb_a = shape_a.bounding_box()
     bb_b = shape_b.bounding_box()
-    # Fast AABB cull before invoking B-rep boolean kernel
     if (
         bb_a.max.X <= bb_b.min.X
         or bb_b.max.X <= bb_a.min.X
@@ -77,7 +79,6 @@ def _match_step_solids(ir: MecadIR) -> tuple[Any, dict[str, Any]]:
             used.add(best_i)
             by_des[comp.designator] = comp_solids[best_i]
         else:
-            # Conservative fallback B-rep solid from IR bounding box
             w = max(0.2, comp.bbox_max_mm[0] - comp.bbox_min_mm[0])
             l = max(0.2, comp.bbox_max_mm[1] - comp.bbox_min_mm[1])
             h = max(0.2, comp.bbox_max_mm[2] - comp.bbox_min_mm[2])
@@ -97,7 +98,6 @@ def _propose_escape_vector(comp: ComponentSpec, ir: MecadIR) -> tuple[str, float
     half_l = 0.5 * comp.body_length_mm
     boss_r = 0.5 * max(ep.boss_od_mm, ep.top_clamp_collar_od_mm)
 
-    # Check proximity to each mounting hole boss
     nearest_mh = None
     nearest_dist = 999.0
     for mh in ir.mounting_holes:
@@ -112,7 +112,6 @@ def _propose_escape_vector(comp: ComponentSpec, ir: MecadIR) -> tuple[str, float
         board_cx = 0.5 * (bd.min_x_mm + bd.max_x_mm)
         board_cy = 0.5 * (bd.min_y_mm + bd.max_y_mm)
 
-        # Prefer pushing along the dominant axis toward the board interior
         if abs(vx) >= abs(vy):
             dir_x = -1.0 if nearest_mh.step_x_mm > board_cx else 1.0
             if abs(vx) > 0.2:
@@ -120,7 +119,6 @@ def _propose_escape_vector(comp: ComponentSpec, ir: MecadIR) -> tuple[str, float
             req_center_sep = boss_r + half_w + 0.75
             base_dx = (nearest_mh.step_x_mm + dir_x * req_center_sep) - cx
 
-            # Check candidate offsets (from required minimum up to +2.5 mm extra) for max neighbor clearance
             best_dx = base_dx
             best_clear = -999.0
             for extra in (0.0, 0.35, 0.70, 1.05):
@@ -158,7 +156,7 @@ def evaluate_interferences(
     mcad_dir: str | Path,
     out_report_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Run deterministic OpenCASCADE B-rep boolean checks across shells, PCB, components, and plug sweeps."""
+    """Run deterministic OpenCASCADE B-rep boolean checks + assembly trap diagnostics."""
     mcad_path = Path(mcad_dir).resolve()
     bot_step = mcad_path / "enclosure_bottom.step"
     top_step = mcad_path / "enclosure_top.step"
@@ -221,12 +219,14 @@ def evaluate_interferences(
             }
         )
 
+    traps = diagnose_assembly_traps(ir)
     total_interference_mm3 = round(
         shell_to_shell_mm3 + pcb_substrate_mm3 + comp_total_mm3 + plug_total_mm3, 5
     )
 
+    has_unresolved_thermal = any(t["trap_code"] == "TRAP_SEALED_THERMAL_HOTSPOT" for t in traps)
     report = {
-        "zero_interference_pass": total_interference_mm3 == 0.0,
+        "zero_interference_pass": total_interference_mm3 == 0.0 and not has_unresolved_thermal,
         "total_interference_mm3": total_interference_mm3,
         "shell_to_shell_interference_mm3": shell_to_shell_mm3,
         "pcb_substrate_interference_mm3": pcb_substrate_mm3,
@@ -235,6 +235,7 @@ def evaluate_interferences(
         "plug_corridor_blocked": plug_total_mm3 > 0.0,
         "colliding_components": comp_collisions,
         "plug_corridor_checks": plug_reports,
+        "assembly_traps": traps,
         "stackup": stackup,
     }
 
@@ -247,7 +248,7 @@ def evaluate_interferences(
 
 
 def _copy_eprj3_workspace(src_project: str | Path, dst_dir: Path) -> Path:
-    """Copy an `.eprj3` folder cleanly into `dst_dir` (preserving internal `.eprj3` basename!)."""
+    """Copy an `.eprj3` folder cleanly into `dst_dir`."""
     src_p = Path(src_project).resolve()
     if src_p.is_file():
         src_p = src_p.parent
@@ -258,7 +259,7 @@ def _copy_eprj3_workspace(src_project: str | Path, dst_dir: Path) -> Path:
 
     def _ignore(dirpath: str, names: list[str]) -> set[str]:
         if Path(dirpath).resolve() == src_p:
-            return {n for n in names if n in ("exports", ".git")}
+            return {n for n in names if n in ("exports", ".git", "3d_shell")}
         return set()
 
     shutil.copytree(src_p, target_proj_dir, ignore=_ignore)
@@ -273,40 +274,56 @@ def run_eco_remediation_loop(
     cli_executable: str | None = None,
     in_place: bool = False,
 ) -> dict[str, Any]:
-    """Execute surgical PCB component push & reroute via `lceda-pro` CLI, then re-verify 0.000 mm³."""
+    """Execute surgical PCB component/connector push & reroute + MCAD trap adaptation, then re-verify 0.000 mm³."""
     ir_before = MecadIR.load(ir_path)
     col_before = json.loads(Path(collision_report_path).read_text(encoding="utf-8"))
     out_root = Path(out_dir).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
 
-    moves: list[ECOMoveSpec] = []
+    moves_by_des: dict[str, ECOMoveSpec] = {}
     for cc in col_before.get("colliding_components", []):
         rec = cc.get("recommended_eco_move_mm") or {}
         dx, dy = float(rec.get("dx_mm", 0.0)), float(rec.get("dy_mm", 0.0))
         if abs(dx) > 1e-3 or abs(dy) > 1e-3:
-            moves.append(
-                ECOMoveSpec(
-                    designator=cc["designator"],
-                    dx_mm=dx,
-                    dy_mm=dy,
-                    reason=cc.get("cause", "3d_collision"),
-                )
+            moves_by_des[cc["designator"]] = ECOMoveSpec(
+                designator=cc["designator"], dx_mm=dx, dy_mm=dy, reason=cc.get("cause", "3d_collision")
             )
 
-    if not moves:
-        return {
-            "ok": False,
-            "reason": "No automatic PCB XY push vector available for reported collisions",
-            "collisions": col_before.get("colliding_components", []),
-        }
+    enable_vents = ir_before.enclosure_params.thermal_vents
+    next_fastening = ir_before.enclosure_params.fastening
 
+    for trap in col_before.get("assembly_traps", []):
+        tcode = trap.get("trap_code")
+        if tcode == "TRAP_RECESSED_CONNECTOR":
+            mv = trap.get("eco_move_mm") or {}
+            dx, dy = float(mv.get("dx_mm", 0.0)), float(mv.get("dy_mm", 0.0))
+            if abs(dx) > 1e-3 or abs(dy) > 1e-3:
+                moves_by_des[trap["target"]] = ECOMoveSpec(
+                    designator=trap["target"], dx_mm=dx, dy_mm=dy, reason="recessed_connector_to_edge"
+                )
+        elif tcode == "TRAP_SEALED_THERMAL_HOTSPOT":
+            enable_vents = True
+        elif tcode == "TRAP_EDGE_STARVED_HOLE":
+            next_fastening = "hybrid"
+
+    moves = list(moves_by_des.values())
     working_proj = Path(project_path).resolve() if in_place else _copy_eprj3_workspace(project_path, out_root)
-    eco_res = apply_eco_moves(
-        project_path=working_proj,
-        moves=moves,
-        out_dir=out_root,
-        cli_executable=cli_executable,
-    )
+
+    if moves:
+        eco_res = apply_eco_moves(
+            project_path=working_proj,
+            moves=moves,
+            out_dir=out_root,
+            cli_executable=cli_executable,
+        )
+    else:
+        eco_res = {
+            "ecoLogs": [],
+            "physicalDrcCategoryCount": 0,
+            "physicalViolations": [],
+            "physical_drc_clean": True,
+            "pcb_screenshot_path": None,
+        }
 
     ir_after_path = out_root / "mecad_ir.json"
     ir_after = extract_mecad_ir(
@@ -315,6 +332,13 @@ def run_eco_remediation_loop(
         step_out_path=out_root / "PCB.step",
         max_external_height_mm=ir_before.enclosure_params.max_external_height_mm,
         boss_od_mm=ir_before.enclosure_params.boss_od_mm,
+        topology=ir_before.enclosure_params.topology,
+        tilt_deg=ir_before.enclosure_params.tilt_deg,
+        fastening=next_fastening,
+        cantilever_buttons=ir_before.enclosure_params.cantilever_buttons,
+        thermal_vents=enable_vents,
+        forbid_cutout=ir_before.enclosure_params.forbid_cutout,
+        forbid_part_swap=ir_before.enclosure_params.forbid_part_swap,
         cli_executable=cli_executable,
     )
     mcad_after_dir = out_root / "mcad"
@@ -345,23 +369,60 @@ def run_full_pipeline(
     out_dir: str | Path,
     max_external_height_mm: float | None = None,
     boss_od_mm: float = 6.0,
+    topology: str = "standard",
+    tilt_deg: float = 0.0,
+    fastening: str = "screw_boss",
+    cantilever_buttons: bool = True,
+    thermal_vents: bool = True,
+    forbid_cutout: bool = False,
+    forbid_part_swap: bool = False,
+    pack_manufacture: bool = False,
+    backfill_shell: bool = False,
     cli_executable: str | None = None,
 ) -> dict[str, Any]:
-    """Run full closed-loop ECAD -> MCAD -> 3D Boolean Verification -> Surgical ECO -> Re-Verification."""
+    """Run full closed-loop ECAD -> Feasibility Guard -> MCAD -> 3D Boolean & Trap Check -> ECO -> Deliverable Pack."""
     out_root = Path(out_dir).resolve()
     iter0_dir = out_root / "iter0_initial"
     iter0_mcad = iter0_dir / "mcad"
     iter0_dir.mkdir(parents=True, exist_ok=True)
 
-    # Iteration 0: Extract, generate enclosure, run exact 3D boolean check
     ir0 = extract_mecad_ir(
         project_path=project_path,
         out_ir_path=iter0_dir / "mecad_ir.json",
         step_out_path=iter0_dir / "PCB.step",
         max_external_height_mm=max_external_height_mm,
         boss_od_mm=boss_od_mm,
+        topology=topology,
+        tilt_deg=tilt_deg,
+        fastening=fastening,
+        cantilever_buttons=cantilever_buttons,
+        thermal_vents=thermal_vents,
+        forbid_cutout=forbid_cutout,
+        forbid_part_swap=forbid_part_swap,
         cli_executable=cli_executable,
     )
+
+    # Gate 0: Mathematical Z-Stackup Physical Impossibility Check
+    feasibility = check_physical_feasibility(ir0)
+    (out_root / "feasibility_check.json").write_text(
+        json.dumps(feasibility, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    if not feasibility["feasible"]:
+        report_md = write_impossibility_report(out_root, ir0, feasibility)
+        result = {
+            "ok": False,
+            "interception_pass": True,
+            "status": feasibility["status"],
+            "project_name": ir0.project_name,
+            "mathematical_proof": feasibility["mathematical_proof"],
+            "alternatives": feasibility["alternatives"],
+            "report_markdown": report_md.as_posix(),
+        }
+        (out_root / "pipeline_result.json").write_text(
+            json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        return result
+
     mcad0 = generate_enclosure(ir0, iter0_mcad)
     col0_path = iter0_dir / "collision_report.json"
     col0 = evaluate_interferences(ir0, iter0_mcad, col0_path)
@@ -371,8 +432,8 @@ def run_full_pipeline(
     final_mcad = mcad0
     final_col = col0
     final_stage_dir = iter0_dir
+    final_proj_dir = Path(ir0.project_dir)
 
-    # If 3D collision detected, automatically trigger surgical PCB ECO remediation!
     if not col0["zero_interference_pass"]:
         iter1_dir = out_root / "iter1_eco_resolved"
         eco_summary = run_eco_remediation_loop(
@@ -388,6 +449,29 @@ def run_full_pipeline(
             final_mcad = eco_summary["mcad_manifest"]
             final_col = eco_summary["after_collision_report"]
             final_stage_dir = iter1_dir
+            final_proj_dir = Path(eco_summary["working_project_dir"])
+
+    production_pack: dict[str, Any] | None = None
+    if pack_manufacture:
+        production_pack = export_jlc_production_package(
+            project_path=final_proj_dir,
+            out_dir=out_root / "production_jlcpcb",
+            cli_executable=cli_executable,
+        )
+
+    shell_backfill: dict[str, Any] | None = None
+    if backfill_shell:
+        # Work on a clean copy if no ECO copy was created yet so caller's seed fixture stays pristine
+        if final_proj_dir.resolve() == Path(project_path).resolve():
+            shell_proj_copy = _copy_eprj3_workspace(project_path, out_root / "eprj3_with_3d_shell")
+        else:
+            shell_proj_copy = final_proj_dir
+        shell_backfill = backfill_3d_shell_to_eprj3(
+            project_path=shell_proj_copy,
+            ir=final_ir,
+            mcad_manifest=final_mcad,
+            cli_executable=cli_executable,
+        )
 
     report_md_path = write_engineering_report(
         out_dir=out_root,
@@ -398,6 +482,8 @@ def run_full_pipeline(
         col_final=final_col,
         eco_summary=eco_summary,
         final_stage_dir=final_stage_dir,
+        production_pack=production_pack,
+        shell_backfill=shell_backfill,
     )
 
     ok = bool(final_col["zero_interference_pass"]) and (
@@ -406,10 +492,14 @@ def run_full_pipeline(
     result = {
         "ok": ok,
         "project_name": ir0.project_name,
+        "topology": final_ir.enclosure_params.topology,
         "initial_interference_mm3": col0["total_interference_mm3"],
         "final_interference_mm3": final_col["total_interference_mm3"],
+        "initial_traps_detected": len(col0.get("assembly_traps", [])),
         "eco_triggered": eco_summary is not None,
         "zero_interference_pass": final_col["zero_interference_pass"],
+        "production_package": production_pack,
+        "shell_backfill": shell_backfill,
         "final_artifacts_dir": final_stage_dir.as_posix(),
         "report_markdown": report_md_path.as_posix(),
     }
