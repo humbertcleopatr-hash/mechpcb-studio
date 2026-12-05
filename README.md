@@ -68,7 +68,7 @@ flowchart TD
 ### 2. 安装步骤
 
 ```bash
-git clone https://github.com/<your-account>/mechpcb-studio.git
+git clone https://github.com/humbertcleopatr-hash/mechpcb-studio.git
 cd mechpcb-studio
 uv sync --python 3.12
 uv run mechpcb doctor
