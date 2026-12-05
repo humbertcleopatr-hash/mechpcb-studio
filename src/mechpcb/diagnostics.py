@@ -150,25 +150,26 @@ def diagnose_assembly_traps(ir: MecadIR) -> list[dict[str, Any]]:
                 }
             )
 
-    # Trap Class 2: Edge-starved mounting hole (`edge_min_gap_mm < boss_od / 2`)
+    # Trap Class 2: Edge-starved mounting hole (`edge_min_gap_mm < boss_od / 2` when using pure screw_boss)
     req_edge_gap = round(0.5 * ep.boss_od_mm, 3)
-    for mh in ir.mounting_holes:
-        if mh.edge_min_gap_mm < req_edge_gap:
-            traps.append(
-                {
-                    "trap_code": "TRAP_EDGE_STARVED_HOLE",
-                    "severity": "error",
-                    "target": mh.id,
-                    "measured_mm": mh.edge_min_gap_mm,
-                    "limit_mm": req_edge_gap,
-                    "deficit_mm": round(req_edge_gap - mh.edge_min_gap_mm, 3),
-                    "summary": (
-                        f"安装孔 {mh.id} 中心距板边仅 {mh.edge_min_gap_mm:.2f} mm (< 螺柱半径 {req_edge_gap:.2f} mm)，"
-                        f"常规 Ø{ep.boss_od_mm:.1f} mm 螺柱无壁厚空间。"
-                    ),
-                    "remediation": "switch_to_snap_fit_and_trimmed_boss",
-                }
-            )
+    if ep.fastening == "screw_boss":
+        for mh in ir.mounting_holes:
+            if mh.edge_min_gap_mm < req_edge_gap:
+                traps.append(
+                    {
+                        "trap_code": "TRAP_EDGE_STARVED_HOLE",
+                        "severity": "error",
+                        "target": mh.id,
+                        "measured_mm": mh.edge_min_gap_mm,
+                        "limit_mm": req_edge_gap,
+                        "deficit_mm": round(req_edge_gap - mh.edge_min_gap_mm, 3),
+                        "summary": (
+                            f"安装孔 {mh.id} 中心距板边仅 {mh.edge_min_gap_mm:.2f} mm (< 螺柱半径 {req_edge_gap:.2f} mm)，"
+                            f"常规 Ø{ep.boss_od_mm:.1f} mm 螺柱无壁厚空间。"
+                        ),
+                        "remediation": "switch_to_snap_fit_and_trimmed_boss",
+                    }
+                )
 
     # Trap Class 3: Sealed high-heat component (`power_mw >= 500` with `thermal_vents == False`)
     for comp in ir.components:

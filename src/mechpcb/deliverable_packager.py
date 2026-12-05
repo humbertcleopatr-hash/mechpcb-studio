@@ -242,7 +242,7 @@ def backfill_3d_shell_to_eprj3(
             "shellHeight": shell_h_mil,
             "pcbHeight": pcb_h_mil,
             "strokeWidth": 6,
-            "path": [["R", min_x_mil, max_y_mil, out_w_mil, out_h_mil, 0, 0, corner_r_mil]],
+            "path": [["R", min_x_mil, max_y_mil, out_w_mil, out_h_mil, 0, corner_r_mil]],
             "thickness": wall_mil,
             "bottomHeight": bot_h_mil,
             "topInnerHeight": top_inner_mil,

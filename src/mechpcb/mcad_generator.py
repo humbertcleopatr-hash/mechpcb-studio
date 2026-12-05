@@ -460,7 +460,11 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
         clamp_post = Cylinder(
             ep.top_clamp_collar_od_mm / 2.0, clamp_h, align=(Align.CENTER, Align.CENTER, Align.MIN)
         ).move(Location((hx, hy, clamp_bottom_z)))
-        top = top.fuse(clamp_post)
+        # Conformal D-cut inside inner cavity (`cav_expand - 0.12 mm`) so edge-starved posts never poke into rabbet lip!
+        cavity_keep = _conformal_prism(
+            bd, cav_expand - 0.12, clamp_bottom_z - 0.1, clamp_h + 0.2, max(0.3, inner_r - 0.12)
+        )
+        top = top.fuse(clamp_post & cavity_keep)
 
     outer_keep_top = _conformal_prism(
         bd, out_expand, clamp_bottom_z - 0.5, (ext_z1 - clamp_bottom_z) + 1.0, outer_r

@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 from typing import Any, Iterator
 
 DEFAULT_WIN_CANDIDATES = [
@@ -187,6 +188,36 @@ class LCEDADriver:
         timeout_ms: int = 120000,
     ) -> Any:
         args_json = json.dumps(args or {}, ensure_ascii=False)
+        if len(args_json) + len(code) > 8000:
+            # Windows CreateProcess caps CLI length at ~32 KB; spill large JS/payloads via `--code-file`
+            tmp_fd, tmp_path = tempfile.mkstemp(suffix=".js", prefix="mechpcb_invoke_")
+            try:
+                os.close(tmp_fd)
+                wrapped = f"__CLI__.args = Object.assign({{}}, __CLI__.args || {{}}, {args_json});\n{code}\n"
+                Path(tmp_path).write_text(wrapped, encoding="utf-8")
+                resp = self._run_json(
+                    [
+                        "invoke",
+                        "--session",
+                        session_id,
+                        "--ext-uuid",
+                        "eda",
+                        "--timeout",
+                        str(timeout_ms),
+                        "--args",
+                        "{}",
+                        "--code-file",
+                        Path(tmp_path).as_posix(),
+                    ],
+                    timeout_sec=max(30.0, timeout_ms / 1000.0 + 15.0),
+                )
+                return resp.get("value")
+            finally:
+                try:
+                    Path(tmp_path).unlink(missing_ok=True)
+                except Exception:
+                    pass
+
         resp = self._run_json(
             [
                 "invoke",

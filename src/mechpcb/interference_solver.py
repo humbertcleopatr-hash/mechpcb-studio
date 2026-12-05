@@ -99,14 +99,16 @@ def _propose_escape_vector(comp: ComponentSpec, ir: MecadIR) -> tuple[str, float
     boss_r = 0.5 * max(ep.boss_od_mm, ep.top_clamp_collar_od_mm)
 
     nearest_mh = None
-    nearest_dist = 999.0
+    nearest_rect_gap = 999.0
     for mh in ir.mounting_holes:
-        d = math.hypot(cx - mh.step_x_mm, cy - mh.step_y_mm)
-        if d < nearest_dist:
-            nearest_dist = d
+        dx_edge = max(0.0, abs(cx - mh.step_x_mm) - half_w)
+        dy_edge = max(0.0, abs(cy - mh.step_y_mm) - half_l)
+        rect_gap = math.hypot(dx_edge, dy_edge)
+        if rect_gap < nearest_rect_gap:
+            nearest_rect_gap = rect_gap
             nearest_mh = mh
 
-    if nearest_mh is not None and nearest_dist <= boss_r + max(half_w, half_l) + 1.0:
+    if nearest_mh is not None and nearest_rect_gap <= boss_r + 0.8:
         vx = cx - nearest_mh.step_x_mm
         vy = cy - nearest_mh.step_y_mm
         board_cx = 0.5 * (bd.min_x_mm + bd.max_x_mm)

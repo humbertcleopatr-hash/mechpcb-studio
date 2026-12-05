@@ -109,11 +109,17 @@ def _parse_polyline_bbox_mil(path_arr: list[Any]) -> tuple[float, float, float, 
 
     if path_arr[0] == "R" and len(path_arr) >= 5:
         # Anchor (x, y) is min-x, max-y; h extends toward -y!
+        # Per official `TPcbSinglePolygon` (v3/v4): `["R", x, y, width, height, rot, cornerRadius]` (7 elements, index 6 = cornerRadius)
         rx0 = float(path_arr[1])
         ry0 = float(path_arr[2])
         rw = float(path_arr[3])
         rh = float(path_arr[4])
-        corner_r = float(path_arr[7]) if len(path_arr) >= 8 and isinstance(path_arr[7], (int, float)) else 0.0
+        if len(path_arr) == 7 and isinstance(path_arr[6], (int, float)):
+            corner_r = float(path_arr[6])
+        elif len(path_arr) >= 8 and isinstance(path_arr[7], (int, float)):
+            corner_r = float(path_arr[7])
+        else:
+            corner_r = 0.0
         min_x, max_x = rx0, rx0 + rw
         min_y, max_y = ry0 - rh, ry0
         verts = [[min_x, min_y], [max_x, min_y], [max_x, max_y], [min_x, max_y]]
@@ -425,13 +431,15 @@ def extract_mecad_ir(
         fp_uuid = attrs.get("Footprint", "")
         fp_info = footprint_db.get(fp_uuid, {})
         pkg_name = fp_info.get("title") or attrs.get("FootprintName") or ""
+        dev_name = ""
+        try:
+            dev_obj = json.loads(cbody.get("attrs", {}).get("DeviceName", "{}"))
+            dev_name = str(dev_obj.get("name", ""))
+        except Exception:
+            dev_name = ""
         if not pkg_name:
-            try:
-                dev_obj = json.loads(cbody.get("attrs", {}).get("DeviceName", "{}"))
-                pkg_name = dev_obj.get("name", "")
-            except Exception:
-                pkg_name = ""
-        val_str = attrs.get("Value") or attrs.get("Name") or ""
+            pkg_name = dev_name
+        val_str = attrs.get("Value") or attrs.get("Name") or dev_name or ""
         pads = fp_info.get("pads", [])
         max_drill_mm = max((mil_to_mm(p["drill_mil"]) for p in pads), default=0.0)
         cat = _classify_component(des, pkg_name, val_str, max_drill_mm, len(pads))
