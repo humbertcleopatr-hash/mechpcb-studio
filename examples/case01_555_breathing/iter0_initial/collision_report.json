@@ -31,7 +31,13 @@
       "pluggable": true
     }
   ],
+  "assembly_traps": [],
   "stackup": {
+    "topology": "standard",
+    "tilt_deg": 0.0,
+    "fastening_effective": "screw_boss",
+    "cantilever_buttons": true,
+    "thermal_vent_slots": 3,
     "outer_width_mm": 55.375,
     "outer_length_mm": 40.135,
     "outer_height_mm": 16.1,

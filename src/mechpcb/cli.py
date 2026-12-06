@@ -81,6 +81,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pipe.add_argument("--backfill-shell", action="store_true", help="Backfill TPcbShell 3D preview into .eprj3 copy")
     p_pipe.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
+    p_eval = sub.add_parser(
+        "eval-vendor",
+        help="Run all 4 official acceptance scenarios for a model vendor and archive standardized multi-model proof",
+    )
+    p_eval.add_argument("--vendor", required=True, help="Model vendor name (e.g. Google, Anthropic, OpenAI, xAI, DeepSeek)")
+    p_eval.add_argument("--model", required=True, help="Exact model name and version (e.g. 'Claude Opus 5.5', 'GLM 5.4')")
+    p_eval.add_argument("--host", required=True, help="Agent host environment (e.g. 'Cursor Ultra', '豆包工作')")
+    p_eval.add_argument("--eval-root", default=None, help="Override multi_model_eval root directory")
+    p_eval.add_argument("--keep-binaries", action="store_true", help="Retain intermediate _work CAD/Gerber binaries")
+    p_eval.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
+
     return parser
 
 
@@ -197,6 +208,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if (result.get("ok") or result.get("interception_pass")) else 1
+
+    if args.command == "eval-vendor":
+        from mechpcb.eval_harness import run_vendor_eval_suite
+
+        result = run_vendor_eval_suite(
+            vendor=args.vendor,
+            model=args.model,
+            host=args.host,
+            eval_root=args.eval_root,
+            cli_executable=args.cli,
+            keep_binaries=args.keep_binaries,
+        )
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0 if result.get("ok") else 1
 
     parser.print_help()
     return 1

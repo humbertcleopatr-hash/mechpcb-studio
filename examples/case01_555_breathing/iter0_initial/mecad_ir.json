@@ -14,6 +14,7 @@
     "thickness_mm": 1.6001,
     "corner_radius_mm": 0.0,
     "layers": 2,
+    "shape_kind": "rect",
     "vertices_mm": [
       [
         0.0,
@@ -52,7 +53,8 @@
       "step_y_mm": 4.064,
       "drill_dia_mm": 2.7,
       "pad_dia_mm": 4.445,
-      "screw_standard": "M2.5"
+      "screw_standard": "M2.5",
+      "edge_min_gap_mm": 4.051
     },
     {
       "id": "MH2",
@@ -62,7 +64,8 @@
       "step_y_mm": 4.064,
       "drill_dia_mm": 2.7,
       "pad_dia_mm": 4.445,
-      "screw_standard": "M2.5"
+      "screw_standard": "M2.5",
+      "edge_min_gap_mm": 4.051
     },
     {
       "id": "MH3",
@@ -72,7 +75,8 @@
       "step_y_mm": 31.496,
       "drill_dia_mm": 2.7,
       "pad_dia_mm": 4.445,
-      "screw_standard": "M2.5"
+      "screw_standard": "M2.5",
+      "edge_min_gap_mm": 4.051
     },
     {
       "id": "MH4",
@@ -82,7 +86,8 @@
       "step_y_mm": 31.496,
       "drill_dia_mm": 2.7,
       "pad_dia_mm": 4.445,
-      "screw_standard": "M2.5"
+      "screw_standard": "M2.5",
+      "edge_min_gap_mm": 4.051
     }
   ],
   "components": [
@@ -90,7 +95,7 @@
       "designator": "C1",
       "primitive_id": "b3e398ea87056f8c",
       "package": "C0603",
-      "value": "",
+      "value": "C0603",
       "category": "capacitor",
       "layer": "top",
       "x_mm": 9.271,
@@ -112,13 +117,16 @@
         2.5501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": 0.85,
       "locked": false
     },
     {
       "designator": "C2",
       "primitive_id": "c6932894685a480a",
       "package": "C0603",
-      "value": "",
+      "value": "C0603",
       "category": "capacitor",
       "layer": "top",
       "x_mm": 43.307,
@@ -140,13 +148,16 @@
         2.5501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": 0.85,
       "locked": false
     },
     {
       "designator": "C3",
       "primitive_id": "86f8e97939316c3f",
       "package": "C0603",
-      "value": "",
+      "value": "C0603",
       "category": "capacitor",
       "layer": "top",
       "x_mm": 26.416,
@@ -168,13 +179,16 @@
         2.8501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": 0.85,
       "locked": false
     },
     {
       "designator": "C4",
       "primitive_id": "e45b0dc82679d39f",
       "package": "C0603",
-      "value": "",
+      "value": "C0603",
       "category": "capacitor",
       "layer": "top",
       "x_mm": 30.988,
@@ -196,13 +210,16 @@
         2.4501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "D1",
       "primitive_id": "ef1ee2b48317eae1",
       "package": "LED0603",
-      "value": "",
+      "value": "LED0603",
       "category": "led",
       "layer": "top",
       "x_mm": 22.352,
@@ -224,13 +241,16 @@
         2.5001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "D2",
       "primitive_id": "c9480e84f375493b",
       "package": "LED0603",
-      "value": "",
+      "value": "LED0603",
       "category": "led",
       "layer": "top",
       "x_mm": 29.972,
@@ -252,13 +272,16 @@
         2.5001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "J1",
       "primitive_id": "6c62588ee362bd00",
       "package": "USB-C_SMD-TYPE-C-31-M-12_1_PWR",
-      "value": "",
+      "value": "TYPE-C-31-M-12",
       "category": "usb_c",
       "layer": "top",
       "x_mm": 3.302,
@@ -280,13 +303,16 @@
         4.8001
       ],
       "edge_facing": "left",
+      "edge_inset_mm": 0.1397,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "J2",
       "primitive_id": "d057ebef6684d3d3",
       "package": "HDR_2P_254",
-      "value": "",
+      "value": "BATT_CONN_2P",
       "category": "connector",
       "layer": "top",
       "x_mm": 37.592,
@@ -308,13 +334,16 @@
         8.1001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": 2.0,
       "locked": false
     },
     {
       "designator": "Q1",
       "primitive_id": "2b8ad89b7f86cca2",
       "package": "SOT23-3_L3.8-W3.3-P1.90",
-      "value": "",
+      "value": "S8050",
       "category": "transistor",
       "layer": "top",
       "x_mm": 34.544,
@@ -336,13 +365,16 @@
         2.7001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R1",
       "primitive_id": "f712c4123c4dcafb",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 9.271,
@@ -364,13 +396,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R2",
       "primitive_id": "dc7cf1d6e9e1879c",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 9.271,
@@ -392,13 +427,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R3",
       "primitive_id": "e85d87ab21d12d33",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 13.716,
@@ -420,13 +458,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R4",
       "primitive_id": "b006a20c25d054bc",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 22.352,
@@ -448,13 +489,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R5",
       "primitive_id": "ce9a5f1799707c44",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 26.416,
@@ -476,13 +520,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R6",
       "primitive_id": "79848b51e0003860",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 33.528,
@@ -504,13 +551,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "R7",
       "primitive_id": "e934992adb6fff14",
       "package": "R0603",
-      "value": "",
+      "value": "R0603",
       "category": "resistor",
       "layer": "top",
       "x_mm": 33.274,
@@ -532,13 +582,16 @@
         2.2001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "SW1",
       "primitive_id": "705826bac1b42428",
       "package": "SW_SMD_6X6",
-      "value": "",
+      "value": "TS-1187A",
       "category": "button",
       "layer": "top",
       "x_mm": 40.132,
@@ -560,14 +613,17 @@
         6.6001
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": 2.5,
       "locked": false
     },
     {
       "designator": "U1",
       "primitive_id": "405d07b13f7bba08",
       "package": "SOP-8_L8.1-W5.1-P1.27",
-      "value": "",
-      "category": "ic",
+      "value": "TP4056",
+      "category": "power_ic",
       "layer": "top",
       "x_mm": 15.748,
       "y_mm": 21.844,
@@ -588,13 +644,16 @@
         3.3501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 950.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     },
     {
       "designator": "U2",
       "primitive_id": "0467aff099ad61f2",
       "package": "SOP-8_L8.1-W5.1-P1.27",
-      "value": "",
+      "value": "TLC555CDR",
       "category": "ic",
       "layer": "top",
       "x_mm": 24.892,
@@ -616,10 +675,20 @@
         3.3501
       ],
       "edge_facing": null,
+      "edge_inset_mm": null,
+      "power_mw": 0.0,
+      "replaceable_low_profile_h_mm": null,
       "locked": false
     }
   ],
   "enclosure_params": {
+    "topology": "standard",
+    "tilt_deg": 0.0,
+    "fastening": "screw_boss",
+    "cantilever_buttons": true,
+    "thermal_vents": true,
+    "forbid_cutout": false,
+    "forbid_part_swap": false,
     "wall_mm": 2.0,
     "clearance_xy_mm": 0.3,
     "bottom_clearance_mm": 2.4,
@@ -642,5 +711,5 @@
     "outer_fillet_r_mm": 2.5,
     "bottom_chamfer_mm": 0.8
   },
-  "schema_version": "mechpcb_ir/0.1"
+  "schema_version": "mechpcb_ir/0.2"
 }

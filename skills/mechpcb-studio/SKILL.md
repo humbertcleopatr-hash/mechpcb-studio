@@ -50,6 +50,12 @@ uv run mechpcb pipeline \
   --max-height 6.0 \
   --forbid-cutout \
   --forbid-part-swap
+
+# Standardized 4-scenario multi-model compatibility evaluation & auto-archiver
+uv run mechpcb eval-vendor \
+  --vendor "<VendorName>" \
+  --model "<ExactModelAndVersion>" \
+  --host "<AgentHostName>"
 ```
 
 Individual modular subcommands (`extract`, `generate-shell`, `check-collision`, `solve-eco`, `pack-manufacture`, `backfill-shell`) can also be invoked independently for step-by-step inspection.

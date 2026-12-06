@@ -1,0 +1,9 @@
+{
+  "feasible": true,
+  "target_external_height_mm": null,
+  "min_dfm_closed_height_mm": 14.8,
+  "hard_physical_floor_mm": 11.2,
+  "tallest_component": "J2",
+  "tallest_component_height_mm": 6.5,
+  "alternatives": []
+}
