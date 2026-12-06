@@ -1,7 +1,7 @@
 # `MechPCB Studio` 项目状态、进度与跨 Agent 接力全量手册 (`HANDOFF_STATUS.md`)
 
-> **最后更新时间**：`2026-12-05`
-> **当前版本**：`MechPCB Studio v0.2.0`（已完成 **M0 / M1 / M2 / M3** 全部开发与实测验证，即将进入 **M4 多模型横向跑分与演示视频交付阶段**）
+> **最后更新时间**：`2026-12-06`
+> **当前版本**：`MechPCB Studio v0.2.0`（已完成 **M0 / M1 / M2 / M3** 及 **M4 自动化评测基建、CI 单测、可视化录屏套件与 `Google` + `OpenAI` 双厂商实测归档**）
 > **设计用途**：无论你是在**同一个 AI 工具中开启新对话框**，还是**跨宿主切换 AI Agent**（Google Antigravity / Cursor Ultra / Claude Code / Codex / 豆包工作），只需阅读本文件即可在 60 秒内掌握项目的完整状态、技术架构、已验证数据、本机环境铁律与下一步精确执行动作。
 
 ---
@@ -38,9 +38,13 @@
   - 实现 **3 类机电装配死穴自动诊断与修复 (`diagnostics.py` + `interference_solver.py`)** 及 **违反 Z 轴物理极限的数学不等式证明安全拦截器**。
   - 实现 **双平台一键量产包导出 (`Gerber_JLCPCB.zip` + UTF-8 转码 `BOM` + `CPL` + 免支撑打印态 `STL` + 装配态 `STEP`)** 及 **嘉立创 `.epcb2` 原生 3D 外壳预览回填 (`TPcbShell` `shellType: "T&B"`)**；并在 `LCEDADriver.invoke` 内置 `--code-file` 大载荷分流机制，彻底解决 Windows 32KB 命令行长度上限 (`WinError 206`)。
   - 全部跑通并归档 **Case 01 / Case 02 / Case 03（含 3A 死穴修复与 3B 限高拦截）**，100% 覆盖官网立项书承诺的全部 4 类正常/异常验收样例！
-- [ ] **M4：10 家大模型横向兼容性跑分归档 & 演示视频录制终审提交（当前下一步！）**
-  - [ ] 按 `examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md` 在 **Cursor Ultra** 与 **豆包工作** 中依次切换其余 **9 家登记模型厂商** 跑通标准测试集并提交实测日志。
-  - [ ] 在嘉立创 EDA 专业版 GUI 中打开回填后的 `.eprj3` 录制 **2D 改板前后对比 + 3D 板壳同屏预览 + 异常拦截演示视频**（简介带 `#嘉立创EDA AI生态热身赛`），在官网提交终审作品。
+- [ ] **M4：10 家大模型横向兼容性跑分归档 & 演示视频录制终审提交（进行中 · 基建与前 2 家厂商已完成！）**
+  - [x] **三大案例 100% 独立可克隆与双制造包统一**：`examples/boards/breathing-led-555` 已收入仓库（摆脱外部 `01-cli-warmup` 路径依赖），`Case 01` 已升级补齐 `Gerber+BOM+CPL` 与 `.epcb2` 3D 外壳回填。
+  - [x] **自动化多模型评测归档引擎 (`uv run mechpcb eval-vendor`)**：自动执行全部 4 大验收场景、记录 SHA-256 摘要、清理临时 CAD 大文件防 Git 膨胀并自动勾选 `VENDOR_MATRIX_AND_RUNBOOK.md`；已完成 **#1 `Google` (`Gemini / Antigravity`)** 与 **#2 `OpenAI` (`gpt-6.2-astra / Codex CLI v0.167.0`)** 真实 4/4 全绿归档！
+  - [x] **OpenCASCADE 自动化单测与 GitHub Actions 云端 CI**：`uv run pytest -v`（12 项全绿通过，覆盖 3 种壳体拓扑水密零碰撞与三大归档案例）+ `.github/workflows/ci.yml`。
+  - [x] **演示视频套件就绪**：交互式核验面板 [`docs/MECHPCB_DASHBOARD.html`](./MECHPCB_DASHBOARD.html)、4 幕分镜脚本 [`docs/DEMO_VIDEO_SCRIPT.md`](./DEMO_VIDEO_SCRIPT.md)、可视窗口一键加载脚本 [`scripts/open_demo_in_lceda.py`](../scripts/open_demo_in_lceda.py)。
+  - [ ] **待用户在 GUI 宿主中一键点选其余 8 家登记厂商**：打开 **Cursor Ultra**（跑 `Anthropic`、`xAI` 共 2 家）与 **豆包工作**（跑 `ByteDance`、`DeepSeek`、`Zhipu AI`、`Alibaba`、`Moonshot AI`、`StepFun` 共 6 家），粘贴 [`VENDOR_MATRIX_AND_RUNBOOK.md`](../examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md) 第 3 节的 4 行标准 Prompt 即可自动跑完归档！
+  - [ ] **录制 3.5 分钟演示视频并官网提交**：按 [`docs/DEMO_VIDEO_SCRIPT.md`](./DEMO_VIDEO_SCRIPT.md) 录屏发布（简介保留 `#嘉立创EDA AI生态热身赛`），在活动主页提交终审。
 
 ---
 
@@ -111,21 +115,20 @@
 
 ## 六、接下来要做什么（M4 阶段逐步行动指南）
 
-### 第一步：横向跑通其余 9 家大模型厂商（拿满专家评审多模型兼容性加分！）
+### 第一步：横向跑通其余 8 家 GUI 大模型厂商（`Google` 与 `OpenAI` 已完成！）
 1. 确保桌面后台开着嘉立创 EDA 专业版（`uv run mechpcb doctor` 返回 `connected: true`）。
-2. 打开 [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](../examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)，复制文末第 3 节的**标准一键评测 Prompt**：
-   - 在 **Cursor Ultra** 中打开 `D:\jlc-contest\03-mechpcb-studio`，依次切换：
-     - `Anthropic`（Claude Opus / Sonnet）
-     - `OpenAI`（GPT-6.2 Sol / ChatGPT Pro）
+2. 打开 [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](../examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)，复制文末第 3 节的**标准一键评测 Prompt**（内部直接调用 `uv run mechpcb eval-vendor` 自动跑满 4 场景并更新表格）：
+   - 在 **Cursor Ultra** 中打开 `D:\jlc-contest\03-mechpcb-studio`，仅需切换以下 **2 家**：
+     - `Anthropic`（Claude Opus 5.5 / Sonnet 5.5）
      - `xAI`（Grok 4.7）
-   - 在 **豆包工作 (Doubao Work)** 中打开 `D:\jlc-contest\03-mechpcb-studio`，依次切换：
+   - 在 **豆包工作 (Doubao Work)** 中打开 `D:\jlc-contest\03-mechpcb-studio`，依次切换以下 **6 家**：
      - `ByteDance`（豆包 2.1 Pro）
      - `DeepSeek`（DeepSeek V4 Pro）
      - `Zhipu AI`（GLM 5.4）
      - `Alibaba`（Qwen 4 Max）
      - `Moonshot AI`（Kimi K3.1 Pro）
      - `StepFun`（Step 5）
-3. 每跑通 2–3 家厂商，用 `git add examples/multi_model_eval/ README.md` 提交一次真实 Git Commit 并推送到 GitHub！
+3. 每跑通几家厂商，用 `git add examples/multi_model_eval/ && git commit` 提交并推送到 GitHub！
 
 ### 第二步：录制 3–5 分钟高清实机演示视频并终审交卷
 1. 演示脚本建议结构（高冲击力 4 幕）：

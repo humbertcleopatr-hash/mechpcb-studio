@@ -56,6 +56,9 @@ uv sync
 
 # 检查嘉立创 lceda-pro CLI 桥接状态与 OpenCASCADE 内核版本
 uv run mechpcb doctor
+
+# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、死穴诊断与三大归档案例自动化回归单测 (12 项)
+uv run pytest -v
 ```
 
 ---
@@ -138,12 +141,14 @@ uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_
 | 2 | **多拓扑可制造外壳生成**（标准盒 / `25°` 桌面倾角壳 / 挂耳盒、悬臂按键、OLED 视窗、散热百叶、胶壳沉台） | ✅ 已达成（水密流形 100% 通过） | `examples/case02_oled_control_panel/iter0_initial/mcad/`、`src/mechpcb/mcad_generator.py` |
 | 3 | **OpenCASCADE 精确三维实体零干涉闭环与装配死穴自动 ECO 改板**（干涉 `0.000 mm³` 且原生 `DRC = 0`） | ✅ 已达成 (`0.7755→0` / `91.4608→0 mm³`) | `examples/case01_555_breathing/MECHPCB_REPORT.md`、`examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
 | 4 | **违反物理极限矛盾指令数学证明安全拦截 + 双平台生产包导出与 `.epcb2` 3D 外壳回填** | ✅ 已达成 | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md`、`examples/case02_oled_control_panel/production_jlcpcb/` |
-| 5 | **≥3 个梯度复杂度测试案例与多模型厂商横向兼容实测** | ✅ 3 大标准案例已全部闭环；已完成第 1 家厂商 (`Google`) 归档，其余 9 家登记厂商于 M4 横评 | [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)、[`docs/HANDOFF_STATUS.md`](./docs/HANDOFF_STATUS.md) |
+| 5 | **≥3 个梯度复杂度测试案例与多模型厂商横向兼容实测** | ✅ 3 大标准案例已 100% 闭环；已完成 **2 / 10 家全球厂商（`Google` + `OpenAI`）** 全自动四场景归档，其余 8 家 GUI 宿主模型一键即测 | [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)、[`google/EVAL_SUMMARY.md`](./examples/multi_model_eval/google/EVAL_SUMMARY.md)、[`openai/EVAL_SUMMARY.md`](./examples/multi_model_eval/openai/EVAL_SUMMARY.md) |
 
 ---
 
-## 7. 跨会话 / 跨 AI Agent 接力开发索引
+## 7. 跨会话 / 跨 AI Agent 接力与演示索引
 
+- **交互式三维零干涉可视化核验总览面板（浏览器即开）**：[`docs/MECHPCB_DASHBOARD.html`](./docs/MECHPCB_DASHBOARD.html)
+- **赛事演示视频 4 幕分镜脚本与可视窗口一键启动器**：[`docs/DEMO_VIDEO_SCRIPT.md`](./docs/DEMO_VIDEO_SCRIPT.md) | [`scripts/open_demo_in_lceda.py`](./scripts/open_demo_in_lceda.py)
 - **项目当前状态、架构全景与 M4 下一步行动指南**：[`docs/HANDOFF_STATUS.md`](./docs/HANDOFF_STATUS.md)
 - **多模型横向兼容性评测矩阵与复制即用评测 Prompt**：[`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)
 - **通用 Agent Skill 规范**：[`skills/mechpcb-studio/SKILL.md`](./skills/mechpcb-studio/SKILL.md)

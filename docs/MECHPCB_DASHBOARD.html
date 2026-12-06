@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MechPCB Studio v0.2.0 — 板壳机电三维零干涉闭环核验总览</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-soft: #263449;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --cyan: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    header {
+      padding: 28px 40px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--cyan);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    h1 { margin: 8px 0 4px; font-size: 24px; }
+    .sub { color: var(--muted); font-size: 14px; margin: 0; }
+    .kpi-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      padding: 24px 40px 8px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+    }
+    .kpi .label { color: var(--muted); font-size: 12px; }
+    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 4px; color: var(--green); }
+    .kpi .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .tabs {
+      display: flex;
+      gap: 10px;
+      padding: 20px 40px 0;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 18px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .tab-btn.active {
+      background: #1d4ed8;
+      border-color: #3b82f6;
+    }
+    .section {
+      display: none;
+      padding: 20px 40px 48px;
+    }
+    .section.active { display: block; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 20px;
+      margin-top: 16px;
+    }
+    .img-box {
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      color: #0f172a;
+    }
+    .img-box img {
+      max-width: 100%;
+      max-height: 340px;
+      object-fit: contain;
+      border-radius: 6px;
+    }
+    .caption {
+      margin-top: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .badge-red { color: var(--red); }
+    .badge-green { color: var(--green); }
+    code {
+      background: #0b1220;
+      padding: 3px 7px;
+      border-radius: 5px;
+      color: var(--cyan);
+      font-size: 13px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+    }
+    th { color: var(--muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="tag">#嘉立创EDA AI生态热身赛 · AI Agent 赛道</span>
+      <h1>MechPCB Studio v0.2.0 — 板壳机电三维零干涉闭环协同智能体</h1>
+      <p class="sub">嘉立创 EDA 专业版原生 CLI (<code>lceda-pro v4.1.105</code> + <code>.eprj3</code>) × OpenCASCADE 三维 B-rep 布尔几何内核 (<code>build123d 0.13.0</code>)</p>
+    </div>
+    <div style="text-align:right">
+      <div class="tag" style="background:rgba(34,197,94,0.15);color:#22c55e;border-color:rgba(34,197,94,0.4)">4 / 4 验收场景全绿通过</div>
+      <p class="sub" style="margin-top:6px">GitHub: <code>humbertcleopatr-hash/mechpcb-studio</code></p>
+    </div>
+  </header>
+
+  <div class="kpi-bar">
+    <div class="kpi">
+      <div class="label">闭环交付态三维布尔总干涉体积</div>
+      <div class="val">0.0000 mm³</div>
+      <div class="note">含上下壳止口、基板、全量器件与线材插拔扫掠</div>
+    </div>
+    <div class="kpi">
+      <div class="label">嘉立创客户端原生物理 DRC 违例</div>
+      <div class="val">0 项</div>
+      <div class="note">局部增量拆重连 + 自动重灌底层 GND 覆铜</div>
+    </div>
+    <div class="kpi">
+      <div class="label">2D(mil) ↔ 3D(STEP mm) 坐标校准精度</div>
+      <div class="val">0.00007 mm</div>
+      <div class="note">最小二乘刚体标定（优于 0.05 mm 门禁 700 倍）</div>
+    </div>
+    <div class="kpi">
+      <div class="label">双生态一键量产交付</div>
+      <div class="val">PCB + 3D壳</div>
+      <div class="note">Gerber/BOM/CPL + 免支撑 STL/STEP + .epcb2 外壳回填</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('c2', this)">案例 2（正常样例 1）：25° 桌面倾角 OLED 整机</button>
+    <button class="tab-btn" onclick="showTab('c1', this)">案例 1（正常样例 2）：螺柱三维碰撞 → 反向改 PCB</button>
+    <button class="tab-btn" onclick="showTab('c3a', this)">案例 3A（异常样例 1）：3 类装配死穴自动修复</button>
+    <button class="tab-btn" onclick="showTab('c3b', this)">案例 3B（异常样例 2）：违反物理极限数学拦截</button>
+  </div>
+
+  <div id="c2" class="section active">
+    <div class="card">
+      <h2 style="margin-top:0">案例 2（正常样例 1）：<code>oled-control-panel.eprj3</code> — R3.0mm 圆角板 + 25° 桌面倾角外壳 + 双制造包</h2>
+      <p class="sub">输入含 Type-C、AMS1117-3.3、CH32V003、0.96" OLED、双轻触按键、状态灯及 4×M2.5 孔的圆角控制板，一键输出桌面 25° 倾角防翘曲上下壳、一体式 U 型悬臂弹性按键、OLED 阶梯倒角视窗、散热格栅、全套 Gerber/BOM/CPL 及嘉立创 <code>.epcb2</code> 3D 外壳同屏预览（<code>nativeShellStepSize = 345,215 B</code>）。</p>
+      <div class="grid-2">
+        <div class="img-box">
+          <img src="../examples/case02_oled_control_panel/renders/3d_tilted_iso.png" alt="Case 02 Tilted Iso" />
+          <div class="caption"><span class="badge-green">PASS (0.0000 mm³)</span> · 25° 桌面倾角闭合态（一体式悬臂按键 + OLED 阶梯窗 + Type-C 沉台）</div>
+        </div>
+        <div class="img-box">
+          <img src="../examples/case02_oled_control_panel/renders/3d_exploded_cantilever_oled.png" alt="Case 02 Exploded" />
+          <div class="caption"><span class="badge-green">RMS = 0.00008 mm</span> · 25° 倾角整机爆炸图（R3.0mm 圆角 PCB + 公母止口配合）</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="c1" class="section">
+    <div class="card">
+      <h2 style="margin-top:0">案例 1（正常样例 2）：<code>breathing-led-555.eprj3</code> — 四角螺柱压环碰撞 → 反向驱动嘉立创 CLI 推挤改板</h2>
+      <p class="sub">右上角电容 <code>C2</code> 在二维 PCB 中满足安全间距（2D DRC=0），但三维装配中与 <code>MH3</code> Ø6.0mm 螺柱压环发生 <code>0.77551 mm³</code> 穿模；求解器自动计算避障向量 <code>dx = -1.158 mm</code>，调用 <code>lceda-pro</code> 仅拆除相连 5 段铜线、平移器件并绕障重连，复核原生 <code>DRC = 0</code> 且三维干涉归零。</p>
+      <div class="grid-2">
+        <div class="img-box">
+          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_before_eco.png" alt="Before ECO" />
+          <div class="caption"><span class="badge-red">COLLISION: 0.7755 mm³</span> · 改板前过 MH3 剖面：C2 侵入上盖压板环实体</div>
+        </div>
+        <div class="img-box">
+          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_after_eco.png" alt="After ECO" />
+          <div class="caption"><span class="badge-green">RESOLVED: 0.0000 mm³ &amp; DRC=0</span> · 自动 ECO 推挤重连后同一剖面净空达标</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="c3a" class="section">
+    <div class="card">
+      <h2 style="margin-top:0">案例 3A（异常样例 1）：<code>trap-control-board.eprj3</code> — 3 类机电装配死穴全检出与闭环修复</h2>
+      <p class="sub">一次精准捕获：① <code>J1 (USB-C)</code> 内缩 <code>4.20 mm</code> 导致外部数据线外模发生 <code>91.4608 mm³</code> 穿墙阻挡；② <code>MH1</code> 距板边仅 <code>2.53 mm &lt; 3.00 mm</code> 螺柱半径；③ <code>U1 (TP4056, 950mW)</code> 全密封无散热孔。自动将 <code>J1</code> 推至板边重连 10 段铜线、切换 <code>hybrid</code> 卡扣+切边螺柱并开启顶盖对流百叶窗。</p>
+      <div class="grid-2">
+        <div class="img-box">
+          <img src="../examples/case03_trap_diagnosis_and_guard/renders/3d_trap_before_usbc_blocked.png" alt="Trap Before" />
+          <div class="caption"><span class="badge-red">BLOCKED: 91.4608 mm³ + 3 项死穴</span> · 修复前：Type-C 内缩致插头穿墙阻挡 + 顶盖无散热孔</div>
+        </div>
+        <div class="img-box">
+          <img src="../examples/case03_trap_diagnosis_and_guard/renders/3d_trap_after_eco_resolved.png" alt="Trap After" />
+          <div class="caption"><span class="badge-green">PASS: 0.0000 mm³ &amp; pluggable=true</span> · 修复后：J1 自动推至板边落入沉台 + 增设百叶散热格栅</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="c3b" class="section">
+    <div class="card">
+      <h2 style="margin-top:0">案例 3B（异常样例 2）：违反几何物理极限的矛盾指令数学证明安全拦截</h2>
+      <p class="sub">当输入指令要求将含 <code>6.50 mm</code> 高锁定接插件 <code>J2</code> 的板卡塞入外高 <code>6.00 mm</code> 全封闭外壳且同时指定 <code>--forbid-cutout --forbid-part-swap</code> 时，Gate 0 可行性证明器拒绝生成穿模伪造 CAD，输出严格不等式证明与 3 套工程折中方案：</p>
+      <p><code>Z_stack_min = wall_bot(2.00) + clear_bot(2.40) + pcb_t(1.60) + H_J2(6.50) + airgap(0.30) + wall_top(2.00) = 14.80 mm &gt; H_target(6.00 mm) [deficit = 8.80 mm; CNC 1.2mm 极限薄壁下限 = 11.20 mm]</code></p>
+      <table>
+        <thead>
+          <tr><th>方案编号</th><th>工程权衡策略</th><th>可达合法整机高度</th><th>工程说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>Plan A</code></td><td>局部凸台 / 伸出天窗方案（保留 J2）</td><td><code>11.30 mm</code></td><td>主体采用 1.6mm 壁厚 + 1.2mm 底隙，仅在 J2 正上方开设局部接插件天窗</td></tr>
+          <tr><td><code>Plan B</code></td><td>立创现货卧贴矮封装替换方案（替换 J2）</td><td><code>11.30 mm</code></td><td>将 6.50mm 直立接插件替换为 2.00mm 卧贴连接器，维持全封闭外壳</td></tr>
+          <tr><td><code>Plan C</code></td><td>不改板不破壳最小合法全封闭壳高</td><td><code>14.80 mm</code> (CNC: <code>11.20 mm</code>)</td><td>维持原器件与全封闭顶盖不变，放宽整机外高上限至物理可行下界</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function showTab(id, btn) {
+      document.querySelectorAll('.section').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+  </script>
+</body>
+</html>
