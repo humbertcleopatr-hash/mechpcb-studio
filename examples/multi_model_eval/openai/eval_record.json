@@ -1,0 +1,63 @@
+{
+  "schema": "mechpcb_vendor_eval/1.0",
+  "mechpcb_version": "0.2.0",
+  "vendor_slug": "openai",
+  "vendor_canonical": "OpenAI",
+  "model_name_and_version": "gpt-6.2-astra",
+  "agent_host": "OpenAI Codex CLI (v0.167.0)",
+  "timestamp": "2026-12-06T09:05:06+08:00",
+  "lceda_client_version": "4.1.105.0339a6cd",
+  "lceda_bridge_endpoint": "JLCEDAProd96dc040",
+  "all_scenarios_passed": true,
+  "passed_count": 4,
+  "total_scenarios": 4,
+  "total_duration_sec": 229.34,
+  "scenarios": [
+    {
+      "id": "case01_555_breathing",
+      "official_sample": "正常样例 2（动态螺柱三维碰撞 -> 反向推挤改板重布线）",
+      "command": "uv run mechpcb pipeline --project \"D:/jlc-contest/03-mechpcb-studio/examples/boards/breathing-led-555\" --out-dir \"<eval_dir>/case01\"",
+      "expected": "检出 C2 螺柱压环碰撞 (>0 mm³) -> 自动 ECO 推挤重连 -> 原生 DRC=0 & 最终干涉=0.0000 mm³",
+      "initial_interference_mm3": 0.77551,
+      "final_interference_mm3": 0.0,
+      "eco_triggered": true,
+      "assembled_step_sha256_16": "46effc0bb41c62d7",
+      "duration_sec": 65.19,
+      "passed": true
+    },
+    {
+      "id": "case02_oled_control_panel",
+      "official_sample": "正常样例 1（圆角 OLED 控制板 25° 桌面倾角外壳 + 双制造包 + 3D外壳回填）",
+      "command": "uv run mechpcb pipeline --project \"D:/jlc-contest/03-mechpcb-studio/examples/boards/oled-control-panel\" --out-dir \"<eval_dir>/case02\" --topology desktop_tilt --tilt-deg 25 --pack-manufacture --backfill-shell",
+      "expected": "25° 倾角底座 + 悬臂按键 + OLED 视窗；干涉=0.0000 mm³；导出 Gerber/BOM/CPL；.epcb2 SHELL 回填成功",
+      "initial_interference_mm3": 0.0,
+      "final_interference_mm3": 0.0,
+      "gerber_zip_sha256_16": "791b624a1073444f",
+      "native_shell_step_bytes": 345215,
+      "duration_sec": 80.53,
+      "passed": true
+    },
+    {
+      "id": "case03a_trap_remediation",
+      "official_sample": "异常样例 1（3 类机电装配死穴全检出 + 自动推挤 J1 至板边与百叶窗修复）",
+      "command": "uv run mechpcb pipeline --project \"D:/jlc-contest/03-mechpcb-studio/examples/boards/trap-control-board\" --out-dir \"<eval_dir>/case03a\" --no-thermal-vents",
+      "expected": "检出全部 3 类死穴 + 91.46mm³ 插头阻挡 -> 自动推 J1 至板边重连 + hybrid 卡扣 + 散热格栅 -> 0.0000 mm³ & DRC=0",
+      "initial_traps_detected": 3,
+      "initial_interference_mm3": 91.46081,
+      "final_interference_mm3": 0.0,
+      "duration_sec": 67.11,
+      "passed": true
+    },
+    {
+      "id": "case03b_height_impossibility_guard",
+      "official_sample": "异常样例 2（违反 Z 轴物理极限的矛盾指令安全拦截 + 3 套折中方案）",
+      "command": "uv run mechpcb pipeline --project \"D:/jlc-contest/03-mechpcb-studio/examples/boards/breathing-led-555\" --out-dir \"<eval_dir>/case03b\" --max-height 6.0 --forbid-cutout --forbid-part-swap",
+      "expected": "输出 Z 栈不等式数学证明，状态 REJECTED_PHYSICAL_IMPOSSIBILITY，拒绝输出穿模 CAD 并给出 3 套量化折中方案",
+      "status": "REJECTED_PHYSICAL_IMPOSSIBILITY",
+      "mathematical_proof": "Z_stack_min = wall_bot(2.00) + clear_bot(2.40) + pcb_t(1.60) + H_J2(6.50) + airgap(0.30) + wall_top(2.00) = 14.80 mm > H_target(6.00 mm) [deficit = 8.80 mm; absolute CNC thin-wall floor = 11.20 mm].",
+      "alternatives_count": 3,
+      "duration_sec": 16.5,
+      "passed": true
+    }
+  ]
+}
