@@ -46,6 +46,94 @@ from build123d import (
 from mechpcb.schema import BoardOutlineSpec, ComponentSpec, MecadIR
 
 
+def estimate_sanweihou_print_cost(bottom_volume_mm3: float, top_volume_mm3: float) -> dict[str, float]:
+    """Estimate JLCPCB Sanweihou (嘉立创三维猴) 3D printing mass (g) and reference prototyping cost (CNY)."""
+    total_cm3 = max(0.0, (float(bottom_volume_mm3) + float(top_volume_mm3)) / 1000.0)
+    sla_resin_g = round(total_cm3 * 1.18, 2)    # 9600 photosensitive resin (1.18 g/cm³)
+    sls_nylon_g = round(total_cm3 * 1.01, 2)    # PA12 nylon (1.01 g/cm³)
+    fdm_pla_g = round(total_cm3 * 1.24, 2)      # PLA/PETG filament (1.24 g/cm³)
+    sla_cost_cny = round(max(10.0, sla_resin_g * 0.60), 2)
+    nylon_cost_cny = round(max(15.0, sls_nylon_g * 1.10), 2)
+    return {
+        "total_volume_cm3": round(total_cm3, 2),
+        "sla_9600_resin_mass_g": sla_resin_g,
+        "sls_pa12_nylon_mass_g": sls_nylon_g,
+        "fdm_pla_mass_g": fdm_pla_g,
+        "estimated_sla_cost_cny": sla_cost_cny,
+        "estimated_nylon_cost_cny": nylon_cost_cny,
+    }
+
+
+def is_keyswitch_socket(comp: ComponentSpec) -> bool:
+    """Detect mechanical keyboard switch / hot-swap socket footprints requiring a 14x14mm top plate cutout."""
+    pkg_up = (comp.package or "").upper()
+    val_up = (comp.value or "").upper()
+    return any(k in pkg_up or k in val_up for k in ("轴座", "KEYSWITCH", "HOTSWAP", "KAILH", "CHERRY"))
+
+
+def compute_effective_shell_board(ir: MecadIR) -> tuple[BoardOutlineSpec, float]:
+    """Compute an overhang-safe effective board XY envelope and corner-safe inner cavity radius.
+
+    Envelopes daughterboard modules that overhang the main FR-4 outline while allowing USB-C
+    ports and side-actuated edge switches to penetrate the enclosure side walls cleanly.
+    """
+    bd = ir.board
+    ep = ir.enclosure_params
+    min_x, min_y = bd.min_x_mm, bd.min_y_mm
+    max_x, max_y = bd.max_x_mm, bd.max_y_mm
+
+    interior_comps: list[ComponentSpec] = []
+    for c in ir.components:
+        if c.category == "usb_c" or (c.category == "button" and c.edge_facing is not None):
+            continue
+        interior_comps.append(c)
+        min_x = min(min_x, c.bbox_min_mm[0])
+        min_y = min(min_y, c.bbox_min_mm[1])
+        max_x = max(max_x, c.bbox_max_mm[0])
+        max_y = max(max_y, c.bbox_max_mm[1])
+
+    expanded_beyond_pcb = (
+        (bd.min_x_mm - min_x) > 0.08
+        or (bd.min_y_mm - min_y) > 0.08
+        or (max_x - bd.max_x_mm) > 0.08
+        or (max_y - bd.max_y_mm) > 0.08
+    )
+    eff_w = round(max_x - min_x, 4)
+    eff_h = round(max_y - min_y, 4)
+    eff_bd = BoardOutlineSpec(
+        min_x_mm=round(min_x, 4),
+        min_y_mm=round(min_y, 4),
+        max_x_mm=round(max_x, 4),
+        max_y_mm=round(max_y, 4),
+        width_mm=eff_w,
+        height_mm=eff_h,
+        thickness_mm=bd.thickness_mm,
+        corner_radius_mm=bd.corner_radius_mm,
+        layers=bd.layers,
+        shape_kind="rounded_rect" if expanded_beyond_pcb else bd.shape_kind,
+        vertices_mm=(
+            [[min_x, min_y], [max_x, min_y], [max_x, max_y], [min_x, max_y]]
+            if expanded_beyond_pcb
+            else bd.vertices_mm
+        ),
+    )
+
+    base_r = max(bd.corner_radius_mm, 0.5)
+    inner_r = base_r + ep.clearance_xy_mm
+    cx0 = eff_bd.min_x_mm - ep.clearance_xy_mm
+    cx1 = eff_bd.max_x_mm + ep.clearance_xy_mm
+    cy0 = eff_bd.min_y_mm - ep.clearance_xy_mm
+    cy1 = eff_bd.max_y_mm + ep.clearance_xy_mm
+    for c in interior_comps:
+        dx = min(max(0.0, c.bbox_min_mm[0] - cx0), max(0.0, cx1 - c.bbox_max_mm[0]))
+        dy = min(max(0.0, c.bbox_min_mm[1] - cy0), max(0.0, cy1 - c.bbox_max_mm[1]))
+        if dx < inner_r and dy < inner_r:
+            max_safe_r = max(0.45, (min(dx, dy) - 0.12) / 0.30)
+            inner_r = min(inner_r, round(max_safe_r, 3))
+
+    return (eff_bd, inner_r)
+
+
 def _conformal_prism(
     bd: BoardOutlineSpec,
     expand_mm: float,
@@ -55,16 +143,20 @@ def _conformal_prism(
 ) -> Part:
     """Extrude a 2D board footprint expanded outward by `expand_mm` across `z in [z_min, z_min+height]`."""
     if bd.shape_kind == "polygon" and len(bd.vertices_mm) >= 4:
-        pts = [(float(v[0]), float(v[1])) for v in bd.vertices_mm]
-        if pts[0] == pts[-1] and len(pts) > 3:
-            pts = pts[:-1]
-        with BuildPart() as bp:
-            with BuildSketch(Plane.XY.offset(z_min)):
-                Polygon(*pts, align=None)
-                if abs(expand_mm) > 1e-4:
-                    offset(amount=expand_mm, kind=Kind.ARC)
-            extrude(amount=height)
-        return bp.part
+        try:
+            pts = [(float(v[0]), float(v[1])) for v in bd.vertices_mm]
+            if pts[0] == pts[-1] and len(pts) > 3:
+                pts = pts[:-1]
+            with BuildPart() as bp:
+                with BuildSketch(Plane.XY.offset(z_min)):
+                    Polygon(*pts, align=None)
+                    if abs(expand_mm) > 1e-4:
+                        offset(amount=expand_mm, kind=Kind.ARC)
+                extrude(amount=height)
+            if bp.part.is_valid and bp.part.volume > 0:
+                return bp.part
+        except Exception:
+            pass
 
     bcx = 0.5 * (bd.min_x_mm + bd.max_x_mm)
     bcy = 0.5 * (bd.min_y_mm + bd.max_y_mm)
@@ -114,15 +206,29 @@ def _usb_cutters_for_component(
     cz = 0.5 * (comp.bbox_min_mm[2] + comp.bbox_max_mm[2])
     facing = comp.edge_facing or "left"
 
-    recess_depth = max(0.2, wall_mm - port_wall_mm) + 1.5
+    comp_wx = comp.bbox_max_mm[0] - comp.bbox_min_mm[0]
+    comp_wy = comp.bbox_max_mm[1] - comp.bbox_min_mm[1]
+    comp_hz = comp.bbox_max_mm[2] - comp.bbox_min_mm[2]
+    span_along = comp_wy if facing in ("left", "right") else comp_wx
+    open_w = max(open_w, span_along + 0.50)
+    open_h = max(open_h, comp_hz + 0.50)
+    rec_w = max(rec_w, open_w + 2.40)
+    rec_h = max(rec_h, open_h + 2.40)
+
+    recess_depth = max(0.2, wall_mm - port_wall_mm) + 2.5
     plug_len = 22.0
     max_free_tongue_outside_mouth = 1.65  # mm: 6.65mm USB-C tongue minus 5.0mm mating engagement
 
     if facing == "left":
         inner_wall_x = board_min_x - clear_xy_mm
-        recess_stop_x = inner_wall_x - port_wall_mm
+        inset = max(0.0, comp.bbox_min_mm[0] - board_min_x)
+        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        recess_stop_x = inner_wall_x - eff_port_wall
+        if comp.locked:
+            recess_stop_x = max(recess_stop_x, comp.bbox_min_mm[0] - 1.50)
+        recess_depth = max(recess_depth, abs(recess_stop_x - (inner_wall_x - wall_mm)) + 2.5)
         opening = Box(
-            wall_mm + 6.0, open_w, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
+            wall_mm + 8.0, open_w, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
         ).move(Location((inner_wall_x - 0.5 * wall_mm, cy, cz)))
         recess = Box(
             recess_depth, rec_w, rec_h, align=(Align.MAX, Align.CENTER, Align.CENTER)
@@ -140,9 +246,14 @@ def _usb_cutters_for_component(
 
     if facing == "right":
         inner_wall_x = board_max_x + clear_xy_mm
-        recess_stop_x = inner_wall_x + port_wall_mm
+        inset = max(0.0, board_max_x - comp.bbox_max_mm[0])
+        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        recess_stop_x = inner_wall_x + eff_port_wall
+        if comp.locked:
+            recess_stop_x = min(recess_stop_x, comp.bbox_max_mm[0] + 1.50)
+        recess_depth = max(recess_depth, abs((inner_wall_x + wall_mm) - recess_stop_x) + 2.5)
         opening = Box(
-            wall_mm + 6.0, open_w, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
+            wall_mm + 8.0, open_w, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
         ).move(Location((inner_wall_x + 0.5 * wall_mm, cy, cz)))
         recess = Box(
             recess_depth, rec_w, rec_h, align=(Align.MIN, Align.CENTER, Align.CENTER)
@@ -158,9 +269,14 @@ def _usb_cutters_for_component(
 
     if facing == "front":
         inner_wall_y = board_min_y - clear_xy_mm
-        recess_stop_y = inner_wall_y - port_wall_mm
+        inset = max(0.0, comp.bbox_min_mm[1] - board_min_y)
+        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        recess_stop_y = inner_wall_y - eff_port_wall
+        if comp.locked:
+            recess_stop_y = max(recess_stop_y, comp.bbox_min_mm[1] - 1.50)
+        recess_depth = max(recess_depth, abs(recess_stop_y - (inner_wall_y - wall_mm)) + 2.5)
         opening = Box(
-            open_w, wall_mm + 6.0, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
+            open_w, wall_mm + 8.0, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
         ).move(Location((cx, inner_wall_y - 0.5 * wall_mm, cz)))
         recess = Box(
             rec_w, recess_depth, rec_h, align=(Align.CENTER, Align.MAX, Align.CENTER)
@@ -172,9 +288,14 @@ def _usb_cutters_for_component(
         return (opening, recess, overmould_sweep)
 
     inner_wall_y = board_max_y + clear_xy_mm
-    recess_stop_y = inner_wall_y + port_wall_mm
+    inset = max(0.0, board_max_y - comp.bbox_max_mm[1])
+    eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+    recess_stop_y = inner_wall_y + eff_port_wall
+    if comp.locked:
+        recess_stop_y = min(recess_stop_y, comp.bbox_max_mm[1] + 1.50)
+    recess_depth = max(recess_depth, abs((inner_wall_y + wall_mm) - recess_stop_y) + 2.5)
     opening = Box(
-        open_w, wall_mm + 6.0, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
+        open_w, wall_mm + 8.0, open_h, align=(Align.CENTER, Align.CENTER, Align.CENTER)
     ).move(Location((cx, inner_wall_y + 0.5 * wall_mm, cz)))
     recess = Box(
         rec_w, recess_depth, rec_h, align=(Align.CENTER, Align.MIN, Align.CENTER)
@@ -184,6 +305,39 @@ def _usb_cutters_for_component(
         12.2, plug_len, 6.5, align=(Align.CENTER, Align.MIN, Align.CENTER)
     ).move(Location((cx, req_y, cz)))
     return (opening, recess, overmould_sweep)
+
+
+def _side_button_cutter_for_component(
+    comp: ComponentSpec,
+    eff_bd: BoardOutlineSpec,
+    wall_mm: float,
+    clear_xy_mm: float,
+) -> Part:
+    """Build a through-wall cutout solid for a side-actuated tactile button or slide switch."""
+    cx = 0.5 * (comp.bbox_min_mm[0] + comp.bbox_max_mm[0])
+    cy = 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1])
+    cz = 0.5 * (comp.bbox_min_mm[2] + comp.bbox_max_mm[2])
+    wx = comp.bbox_max_mm[0] - comp.bbox_min_mm[0]
+    wy = comp.bbox_max_mm[1] - comp.bbox_min_mm[1]
+    hz = max(2.4, (comp.bbox_max_mm[2] - comp.bbox_min_mm[2]) + 1.20)
+    facing = comp.edge_facing or "right"
+    cut_depth = wall_mm + clear_xy_mm + max(wx, wy) + 5.0
+
+    if facing == "left":
+        return Box(cut_depth, max(4.2, wy + 1.40), hz, align=(Align.CENTER, Align.CENTER, Align.CENTER)).move(
+            Location((eff_bd.min_x_mm - 0.5 * wall_mm, cy, cz))
+        )
+    if facing == "right":
+        return Box(cut_depth, max(4.2, wy + 1.40), hz, align=(Align.CENTER, Align.CENTER, Align.CENTER)).move(
+            Location((eff_bd.max_x_mm + 0.5 * wall_mm, cy, cz))
+        )
+    if facing == "front":
+        return Box(max(4.2, wx + 1.40), cut_depth, hz, align=(Align.CENTER, Align.CENTER, Align.CENTER)).move(
+            Location((cx, eff_bd.min_y_mm - 0.5 * wall_mm, cz))
+        )
+    return Box(max(4.2, wx + 1.40), cut_depth, hz, align=(Align.CENTER, Align.CENTER, Align.CENTER)).move(
+        Location((cx, eff_bd.max_y_mm + 0.5 * wall_mm, cz))
+    )
 
 
 def _add_cantilever_button(
@@ -233,7 +387,8 @@ def _add_cantilever_button(
 def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
     """Construct exact B-rep `bottom_shell`, `top_shell`, and `plug_sweeps` in `PCB.step` datum."""
     ep = ir.enclosure_params
-    bd = ir.board
+    raw_bd = ir.board
+    bd, inner_r = compute_effective_shell_board(ir)
     tf = ir.transform
 
     bcx = 0.5 * (bd.min_x_mm + bd.max_x_mm)
@@ -247,13 +402,16 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
 
     pcb_z0 = tf.pcb_bottom_z_mm
     pcb_z1 = tf.pcb_top_z_mm
-    bot_floor_z = pcb_z0 - ep.bottom_clearance_mm
-    ext_z0 = bot_floor_z - ep.wall_mm
+    min_comp_z = min((c.bbox_min_mm[2] for c in ir.components), default=pcb_z0)
+    eff_bot_clear_mm = max(ep.bottom_clearance_mm, round((pcb_z0 - min_comp_z) + 1.00, 3))
+    bot_floor_z = round(pcb_z0 - eff_bot_clear_mm, 3)
+    ext_z0 = round(bot_floor_z - ep.wall_mm, 3)
 
     usbc_parts = [c for c in ir.components if c.category == "usb_c"]
     if usbc_parts:
         u0 = usbc_parts[0]
-        split_z = round(0.5 * (u0.bbox_min_mm[2] + u0.bbox_max_mm[2]), 3)
+        u0_cz = round(0.5 * (u0.bbox_min_mm[2] + u0.bbox_max_mm[2]), 3)
+        split_z = u0_cz if u0_cz >= pcb_z1 + 0.60 else round(pcb_z1 + 1.60, 3)
     else:
         split_z = round(pcb_z1 + 1.60, 3)
 
@@ -265,8 +423,6 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
         top_ceil_z = round(max(max_comp_z + ep.top_headroom_mm, split_z + 3.0), 3)
         ext_z1 = round(top_ceil_z + ep.wall_mm, 3)
 
-    base_r = max(bd.corner_radius_mm, 0.5)
-    inner_r = base_r + ep.clearance_xy_mm
     outer_r = inner_r + ep.wall_mm
     lip_thick = round(0.45 * ep.wall_mm, 3)
     lip_h = ep.rabbet_lip_height_mm
@@ -305,34 +461,41 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
     )
     bottom = bottom - bot_cavity
 
-    # PCB corner/edge support ledges when operating in pure snap-fit mode (or edge-starved corners)
+    # PCB corner/edge support ledges when operating in pure snap-fit mode (trimmed clear of bottom components)
     if use_snap_fit:
         ledge_h = (pcb_z0 - 0.03) - (bot_floor_z - 0.2)
         if ledge_h > 0.3:
+            raw_cx = 0.5 * (raw_bd.min_x_mm + raw_bd.max_x_mm)
+            comp_keepouts: list[Part] = []
+            for bc in ir.components:
+                if bc.bbox_min_mm[2] < pcb_z0 + 0.05:
+                    kw = (bc.bbox_max_mm[0] - bc.bbox_min_mm[0]) + 0.60
+                    kl = (bc.bbox_max_mm[1] - bc.bbox_min_mm[1]) + 0.60
+                    kh = (bc.bbox_max_mm[2] - bc.bbox_min_mm[2]) + 0.60
+                    comp_keepouts.append(
+                        Box(kw, kl, kh, align=(Align.MIN, Align.MIN, Align.MIN)).move(
+                            Location((bc.bbox_min_mm[0] - 0.30, bc.bbox_min_mm[1] - 0.30, bc.bbox_min_mm[2] - 0.30))
+                        )
+                    )
             for sx in (-1.0, 1.0):
-                ledge = Box(
-                    5.0, 1.8, ledge_h, align=(Align.CENTER, Align.CENTER, Align.MIN)
-                ).move(
-                    Location(
-                        (
-                            bcx + sx * (0.28 * bd.width_mm),
-                            bd.min_y_mm + 0.5,
-                            bot_floor_z - 0.2,
-                        )
-                    )
-                )
-                ledge2 = Box(
-                    5.0, 1.8, ledge_h, align=(Align.CENTER, Align.CENTER, Align.MIN)
-                ).move(
-                    Location(
-                        (
-                            bcx + sx * (0.28 * bd.width_mm),
-                            bd.max_y_mm - 0.5,
-                            bot_floor_z - 0.2,
-                        )
-                    )
-                )
-                bottom = bottom.fuse(ledge).fuse(ledge2)
+                for ly in (raw_bd.min_y_mm + 0.4, raw_bd.max_y_mm - 0.4):
+                    cand_ledge = Box(
+                        4.8, 1.5, ledge_h, align=(Align.CENTER, Align.CENTER, Align.MIN)
+                    ).move(Location((raw_cx + sx * (0.28 * raw_bd.width_mm), ly, bot_floor_z - 0.2)))
+                    for ko in comp_keepouts:
+                        kbb = ko.bounding_box()
+                        lbb = cand_ledge.bounding_box()
+                        if not (
+                            kbb.max.X <= lbb.min.X
+                            or lbb.max.X <= kbb.min.X
+                            or kbb.max.Y <= lbb.min.Y
+                            or lbb.max.Y <= kbb.min.Y
+                            or kbb.max.Z <= lbb.min.Z
+                            or lbb.max.Z <= kbb.min.Z
+                        ):
+                            cand_ledge = cand_ledge - ko
+                    if hasattr(cand_ledge, "volume") and float(cand_ledge.volume) > 0.5:
+                        bottom = bottom.fuse(cand_ledge)
 
     # Bottom bosses + cruciform gusset ribs
     boss_top_z = pcb_z0 - 0.02
@@ -362,9 +525,24 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
     for mh in valid_boss_holes:
         hx, hy = mh.step_x_mm, mh.step_y_mm
         insert_bore = Cylinder(
-            ep.boss_id_mm / 2.0, ep.bottom_clearance_mm + 0.8, align=(Align.CENTER, Align.CENTER, Align.MAX)
+            ep.boss_id_mm / 2.0, eff_bot_clear_mm + 0.8, align=(Align.CENTER, Align.CENTER, Align.MAX)
         ).move(Location((hx, hy, boss_top_z + 0.2)))
         bottom = bottom - insert_bore
+
+    # Optional MCAD-side local boss/rib D-cut keepout around locked or DRC-unroutable components
+    dcut_targets = set(ep.boss_dcut_keepout_targets or [])
+    dcut_keepout_boxes: list[Part] = []
+    if dcut_targets:
+        for comp in ir.components:
+            if comp.designator in dcut_targets:
+                kw = max(0.4, (comp.bbox_max_mm[0] - comp.bbox_min_mm[0]) + 0.70)
+                kl = max(0.4, (comp.bbox_max_mm[1] - comp.bbox_min_mm[1]) + 0.70)
+                kh = max(0.4, (comp.bbox_max_mm[2] - comp.bbox_min_mm[2]) + 0.70)
+                kbox = Box(kw, kl, kh, align=(Align.MIN, Align.MIN, Align.MIN)).move(
+                    Location((comp.bbox_min_mm[0] - 0.35, comp.bbox_min_mm[1] - 0.35, comp.bbox_min_mm[2] - 0.35))
+                )
+                dcut_keepout_boxes.append(kbox)
+                bottom = bottom - kbox
 
     # Topology Option B: `desktop_tilt` (15°–35° ergonomic wedge pedestal under bottom shell!)
     wedge_drop_mm = 0.0
@@ -481,6 +659,9 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
         ).move(Location((hx, hy, ext_z1 + 0.5)))
         top = top - thru_screw - head_cbore
 
+    for kbox in dcut_keepout_boxes:
+        top = top - kbox
+
     # =========================================================================
     # 3. INTERACTIVE CUTOUTS, CANTILEVER BUTTONS, OLED WINDOW & THERMAL LOUVERS
     # =========================================================================
@@ -489,6 +670,25 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
     for mh in valid_boss_holes:
         r_keep = 0.5 * ep.top_clamp_collar_od_mm + 1.2
         keepout_xy_zones.append((mh.step_x_mm - r_keep, mh.step_y_mm - r_keep, mh.step_x_mm + r_keep, mh.step_y_mm + r_keep))
+
+    top_buttons = [c for c in ir.components if c.category == "button" and c.layer == "top"]
+    top_leds = [c for c in ir.components if c.category == "led" and c.layer == "top"]
+
+    # If board features a dense LED matrix (> 8 top LEDs, e.g. 32x8 LED badge), cut a single clean matrix viewing window!
+    if len(top_leds) > 8:
+        lx0 = min(c.bbox_min_mm[0] for c in top_leds) - 1.2
+        ly0 = min(c.bbox_min_mm[1] for c in top_leds) - 1.2
+        lx1 = max(c.bbox_max_mm[0] for c in top_leds) + 1.2
+        ly1 = max(c.bbox_max_mm[1] for c in top_leds) + 1.2
+        mcx, mcy = 0.5 * (lx0 + lx1), 0.5 * (ly0 + ly1)
+        mw, ml = max(6.0, lx1 - lx0), max(4.0, ly1 - ly0)
+        with BuildPart() as mwin_bp:
+            with BuildSketch(Plane.XY.offset(top_ceil_z - 1.0)):
+                with Locations((mcx, mcy)):
+                    RectangleRounded(mw, ml, min(1.2, 0.3 * min(mw, ml)))
+            extrude(amount=ep.wall_mm + 3.0)
+        top = top - mwin_bp.part
+        keepout_xy_zones.append((lx0 - 1.5, ly0 - 1.5, lx1 + 1.5, ly1 + 1.5))
 
     vent_count = 0
     for comp in ir.components:
@@ -514,6 +714,17 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
             top = top - opening - recess
             plug_sweeps[comp.designator] = sweep_solid
 
+        elif is_keyswitch_socket(comp):
+            # Standard Cherry MX 14.0mm (+0.2mm print tolerance) keyswitch top-plate cutout
+            kx, ky = comp.step_x_mm, comp.step_y_mm
+            with BuildPart() as mx_bp:
+                with BuildSketch(Plane.XY.offset(top_ceil_z - 1.2)):
+                    with Locations((kx, ky)):
+                        RectangleRounded(14.2, 14.2, 0.5)
+                extrude(amount=ep.wall_mm + 3.5)
+            top = top - mx_bp.part
+            keepout_xy_zones.append((kx - 8.0, ky - 8.0, kx + 8.0, ky + 8.0))
+
         elif comp.category == "oled_display" and comp.layer == "top":
             win_w = max(8.0, comp.body_width_mm - 2.4)
             win_l = max(6.0, comp.body_length_mm - 5.0)
@@ -532,8 +743,30 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
             top = top - win_bp.part - bez_bp.part
             keepout_xy_zones.append((cx - 0.5 * bezel_w - 1.5, cy - 0.5 * bezel_l - 1.5, cx + 0.5 * bezel_w + 1.5, cy + 0.5 * bezel_l + 1.5))
 
+        elif comp.category == "button" and comp.edge_facing is not None:
+            side_cut = _side_button_cutter_for_component(comp, bd, ep.wall_mm, ep.clearance_xy_mm)
+            bottom = bottom - side_cut
+            top = top - side_cut
+
         elif comp.category == "button" and comp.layer == "top":
-            if ep.cantilever_buttons:
+            # Use circular shaft opening for tall rotary encoders / slide switches or tightly packed buttons
+            near_other_btn = any(
+                b.designator != comp.designator
+                and math.hypot(
+                    cx - 0.5 * (b.bbox_min_mm[0] + b.bbox_max_mm[0]),
+                    cy - 0.5 * (b.bbox_min_mm[1] + b.bbox_max_mm[1]),
+                )
+                < 8.5
+                for b in top_buttons
+            )
+            near_edge = (
+                (cx - bd.min_x_mm) < 5.5
+                or (bd.max_x_mm - cx) < 5.5
+                or (cy - bd.min_y_mm) < 6.8
+                or (bd.max_y_mm - cy) < 5.5
+            )
+            is_encoder_or_tall = "EC11" in comp.package.upper() or comp.height_mm > 8.5
+            if ep.cantilever_buttons and not near_other_btn and not near_edge and not is_encoder_or_tall:
                 top = _add_cantilever_button(
                     top=top,
                     bx=cx,
@@ -545,21 +778,51 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
                 )
                 keepout_xy_zones.append((cx - 5.5, cy - 7.5, cx + 5.5, cy + 5.5))
             else:
+                hole_r = 3.8 if "EC11" in comp.package.upper() else 2.3
                 btn_hole = Cylinder(
-                    2.3, ep.wall_mm + 4.0, align=(Align.CENTER, Align.CENTER, Align.MIN)
+                    hole_r, ep.wall_mm + 4.0, align=(Align.CENTER, Align.CENTER, Align.MIN)
                 ).move(Location((cx, cy, top_ceil_z - 1.0)))
                 finger_well = Cylinder(
-                    4.2, 1.4, align=(Align.CENTER, Align.CENTER, Align.MAX)
+                    hole_r + 1.8, 1.4, align=(Align.CENTER, Align.CENTER, Align.MAX)
                 ).move(Location((cx, cy, ext_z1 + 0.5)))
                 top = top - btn_hole - finger_well
-                keepout_xy_zones.append((cx - 5.0, cy - 5.0, cx + 5.0, cy + 5.0))
+                keepout_xy_zones.append((cx - (hole_r + 2.5), cy - (hole_r + 2.5), cx + (hole_r + 2.5), cy + (hole_r + 2.5)))
 
-        elif comp.category == "led" and comp.layer == "top":
+        elif comp.category == "led" and comp.layer == "top" and len(top_leds) <= 8:
             led_port = Cylinder(
                 1.3, ep.wall_mm + 3.0, align=(Align.CENTER, Align.CENTER, Align.MIN)
             ).move(Location((cx, cy, top_ceil_z - 1.0)))
             top = top - led_port
             keepout_xy_zones.append((cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5))
+
+    # Conformal Top Skylight Cutouts for tall components under tight `--max-height` when cutouts are permitted
+    skylight_count = 0
+    skylight_explicit = set(ep.skylight_cutout_targets or [])
+    if not ep.forbid_cutout:
+        for comp in ir.components:
+            if comp.layer != "top":
+                continue
+            if comp.category in ("usb_c", "oled_display", "button") or is_keyswitch_socket(comp):
+                continue
+            needs_sky = (comp.designator in skylight_explicit) or (
+                ep.max_external_height_mm is not None and comp.bbox_max_mm[2] + 0.15 > top_ceil_z
+            )
+            if not needs_sky:
+                continue
+            cx_s = 0.5 * (comp.bbox_min_mm[0] + comp.bbox_max_mm[0])
+            cy_s = 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1])
+            sky_w = max(3.6, (comp.bbox_max_mm[0] - comp.bbox_min_mm[0]) + 1.40)
+            sky_l = max(3.6, (comp.bbox_max_mm[1] - comp.bbox_min_mm[1]) + 1.40)
+            with BuildPart() as sky_bp:
+                with BuildSketch(Plane.XY.offset(top_ceil_z - 1.2)):
+                    with Locations((cx_s, cy_s)):
+                        RectangleRounded(sky_w, sky_l, min(0.8, 0.3 * min(sky_w, sky_l)))
+                extrude(amount=ep.wall_mm + 4.0)
+            top = top - sky_bp.part
+            keepout_xy_zones.append(
+                (cx_s - 0.5 * sky_w - 1.5, cy_s - 0.5 * sky_l - 1.5, cx_s + 0.5 * sky_w + 1.5, cy_s + 0.5 * sky_l + 1.5)
+            )
+            skylight_count += 1
 
     # Cut thermal convection louver slots above high-heat ICs (`power_mw >= 500`)
     if ep.thermal_vents:
@@ -607,6 +870,8 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
         "fastening_effective": "snap_fit" if not valid_boss_holes else ("hybrid" if use_snap_fit else "screw_boss"),
         "cantilever_buttons": ep.cantilever_buttons,
         "thermal_vent_slots": vent_count,
+        "skylight_cutouts": skylight_count,
+        "boss_dcut_reliefs": len(dcut_keepout_boxes),
         "outer_width_mm": round(out_w, 3),
         "outer_length_mm": round(out_l, 3),
         "outer_height_mm": round((ext_z1 - ext_z0) + wedge_drop_mm, 3),
@@ -668,7 +933,8 @@ def generate_enclosure(ir: MecadIR, out_dir: str | Path) -> dict[str, Any]:
     export_step(top, str(top_step))
 
     asm_children: list[Any] = [bottom, top]
-    if Path(ir.step_path).is_file():
+    step_p = Path(ir.step_path)
+    if step_p.is_file() and step_p.stat().st_size <= 3_500_000:
         pcb_shp = import_step(ir.step_path)
         asm_children.append(pcb_shp)
     asm_compound = Compound(children=asm_children)
@@ -693,6 +959,8 @@ def generate_enclosure(ir: MecadIR, out_dir: str | Path) -> dict[str, Any]:
 
     _emit_parametric_script((out_path.parent / "mecad_ir.json").as_posix(), param_py)
 
+    bot_vol = round(float(bottom.volume), 3)
+    top_vol = round(float(top.volume), 3)
     manifest = {
         "bottom_step": bot_step.as_posix(),
         "top_step": top_step.as_posix(),
@@ -700,10 +968,11 @@ def generate_enclosure(ir: MecadIR, out_dir: str | Path) -> dict[str, Any]:
         "bottom_print_stl": bot_stl.as_posix(),
         "top_print_stl": top_stl.as_posix(),
         "parametric_script": param_py.as_posix(),
-        "bottom_volume_mm3": round(float(bottom.volume), 3),
-        "top_volume_mm3": round(float(top.volume), 3),
+        "bottom_volume_mm3": bot_vol,
+        "top_volume_mm3": top_vol,
         "bottom_valid": bool(bottom.is_valid),
         "top_valid": bool(top.is_valid),
+        "sanweihou_estimate": estimate_sanweihou_print_cost(bot_vol, top_vol),
         "stackup": stackup,
     }
     (out_path / "mcad_manifest.json").write_text(

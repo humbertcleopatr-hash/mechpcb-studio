@@ -9,6 +9,8 @@ from typing import Any
 
 from build123d import Compound, ExportSVG, LineType, import_step
 
+from mechpcb import __version__
+from mechpcb.mcad_generator import estimate_sanweihou_print_cost
 from mechpcb.schema import MecadIR
 
 
@@ -31,7 +33,7 @@ def write_impossibility_report(out_dir: Path, ir: MecadIR, feasibility: dict[str
     lines = [
         f"# MechPCB Studio 物理极限冲突安全拦截报告 —— `{ir.project_name}`",
         "",
-        "> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.2.0` | **判定**：`REJECTED_PHYSICAL_IMPOSSIBILITY`",
+        f"> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v{__version__}` | **判定**：`REJECTED_PHYSICAL_IMPOSSIBILITY`",
         "",
         "## 1. 矛盾约束指令与 Z 轴高度栈数学不可满足证明",
         "",
@@ -92,10 +94,13 @@ def write_engineering_report(
     ep = ir_final.enclosure_params
     tf = ir_final.transform
 
+    swh = mcad_final.get("sanweihou_estimate") or estimate_sanweihou_print_cost(
+        mcad_final["bottom_volume_mm3"], mcad_final["top_volume_mm3"]
+    )
     lines: list[str] = [
         f"# MechPCB Studio 机电三维零干涉闭环核验报告 —— `{ir_final.project_name}`",
         "",
-        "> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.2.0`",
+        f"> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v{__version__}`",
         "",
         "## 1. ECAD 工程提取与 2D↔3D 坐标系自动校准",
         "",
@@ -114,8 +119,9 @@ def write_engineering_report(
         f"| 成品外包络尺寸 | `{st['outer_width_mm']:.2f} × {st['outer_length_mm']:.2f} × {st['outer_height_mm']:.2f} mm` | Z 栈：`[{st['ext_z0_mm']:.2f}, {st['ext_z1_mm']:.2f}] mm` |",
         f"| 主体壁厚 / 板框装配间隙 | `{ep.wall_mm:.2f} mm` / `{ep.clearance_xy_mm:.2f} mm` | `0.4 mm` 喷嘴整数倍壁厚 + 防四角胀边卡板 |",
         f"| 上下壳公母止口配合间隙 | `XY {ep.rabbet_xy_gap_mm:.2f} mm / Z {ep.rabbet_z_gap_mm:.2f} mm` | 分模面 `Z = {st['split_z_mm']:.2f} mm`，免支撑平铺打印 |",
-        f"| 交互特征与对流散热格栅 | `悬臂按键={st.get('cantilever_buttons')}` / `散热百叶={st.get('thermal_vent_slots', 0)} 槽` | Type-C 外沉台 `12.8×7.0 mm`（接口壁厚 `1.0 mm`） |",
+        f"| 交互特征与对流散热格栅 | `悬臂按键={st.get('cantilever_buttons')}` / `散热百叶={st.get('thermal_vent_slots', 0)} 槽` / `天窗={st.get('skylight_cutouts', 0)}` | Type-C 外沉台 `12.8×7.0 mm`（接口壁厚 `1.0 mm`） |",
         f"| 下壳 / 上壳实体水密校验 | `is_valid = {mcad_final['bottom_valid']}` / `{mcad_final['top_valid']}` | 体积 `{mcad_final['bottom_volume_mm3']:.1f} mm³` / `{mcad_final['top_volume_mm3']:.1f} mm³` |",
+        f"| **嘉立创三维猴 3D 打印耗材与打样估算** | **9600 光敏树脂 `{swh['sla_9600_resin_mass_g']:.2f} g` (`≈ ¥{swh['estimated_sla_cost_cny']:.2f}`)** | PA12 尼龙 `{swh['sls_pa12_nylon_mass_g']:.2f} g` / FDM PLA `{swh['fdm_pla_mass_g']:.2f} g`（总体积 `{swh['total_volume_cm3']:.2f} cm³`） |",
         "",
         "## 3. OpenCASCADE 三维实体布尔碰撞检测与闭环对比",
         "",
@@ -144,14 +150,29 @@ def write_engineering_report(
         if eco_summary is not None:
             eco_exec = eco_summary.get("eco_execution", {})
             for lg in eco_exec.get("ecoLogs", []):
+                if lg.get("swapped_height_mm") is not None and lg.get("old_pos_mil") == lg.get("new_pos_mil"):
+                    lines.append(
+                        f"- **`lceda-pro` 立创现货矮封装替换**：将 `{lg['designator']}` 切换为 `{lg.get('swap_note') or lg.get('swapped_lcsc_part')}` "
+                        f"(`Height -> {lg['swapped_height_mm']:.2f} mm`, `Supplier Part = {lg.get('swapped_lcsc_part')}`)。"
+                    )
+                else:
+                    lines.append(
+                        f"- **`lceda-pro` 原生增量改板**：平移 `{lg['designator']}` `({lg['old_pos_mil'][0]}, {lg['old_pos_mil'][1]}) → "
+                        f"({lg['new_pos_mil'][0]}, {lg['new_pos_mil'][1]}) mil`，局部拆线 `{lg['ripped_segments']}` 段、"
+                        f"自动绕障重连 `{lg['routed_segments']}` 段并重灌覆铜。"
+                    )
+            if eco_exec.get("rolled_back"):
                 lines.append(
-                    f"- **`lceda-pro` 原生增量改板**：平移 `{lg['designator']}` `({lg['old_pos_mil'][0]}, {lg['old_pos_mil'][1]}) → "
-                    f"({lg['new_pos_mil'][0]}, {lg['new_pos_mil'][1]}) mil`，局部拆线 `{lg['ripped_segments']}` 段、"
-                    f"自动绕障重连 `{lg['routed_segments']}` 段并重灌覆铜。"
+                    "- **事务级安全回滚与壳体切边兜底**：检测到密集走线区重布线残余违例，已自动原子回滚 `.epcb2` 至 `DRC=0` 原态并切换 MCAD 螺柱局部 D 型避让切边。"
                 )
+            erc_str = (
+                f"，原理图原生 ERC (`sch_Drc`) 违例数 = **`{eco_exec.get('ercErrorCount', 0)}`** (`erc_clean = {eco_exec.get('erc_clean', True)}`)"
+                if eco_exec.get("ercChecked")
+                else ""
+            )
             lines.append(
-                f"- **客户端原生 PCB DRC 复核**：物理规则违例数 = **`{eco_exec.get('physicalDrcCategoryCount', 0)}`** "
-                f"(`physical_drc_clean = {eco_exec.get('physical_drc_clean')}`)。"
+                f"- **客户端原生 ERC / PCB DRC 双重复核**：PCB 物理规则违例数 (`pcb_Drc`) = **`{eco_exec.get('physicalDrcCategoryCount', 0)}`** "
+                f"(`physical_drc_clean = {eco_exec.get('physical_drc_clean')}`){erc_str}。"
             )
         lines.append("")
 
@@ -164,9 +185,10 @@ def write_engineering_report(
         for k, v in production_pack["files"].items():
             lines.append(f"- 嘉立创 PCB/SMT 制造文件 (`{k}`)：`{v}`")
     if shell_backfill and shell_backfill.get("ok"):
+        prim_cnt = shell_backfill.get("synthesized_shell_primitives", 1)
         lines.append(
-            f"- 嘉立创 EDA `.epcb2` 3D 外壳预览回填：`{shell_backfill['epcb2_path']}` "
-            f"(`SHELL id = {shell_backfill['shell_record_id']}`, 原生导出校验 `{shell_backfill.get('nativeShellStepSize', 0)} bytes`)"
+            f"- 嘉立创 EDA `.epcb2` 完整原生 3D 外壳回填：`{shell_backfill['epcb2_path']}` "
+            f"(`SHELL id = {shell_backfill['shell_record_id']}`, 合成 `{prim_cnt}` 个原生 3D 壳体/螺柱/开孔图元, 原生导出校验 `{shell_backfill.get('nativeShellStepSize', 0)} bytes`)"
         )
     lines.append("")
 

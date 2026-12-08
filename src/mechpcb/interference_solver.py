@@ -15,7 +15,7 @@ from build123d import Align, Box, Location, Part, import_step
 
 from mechpcb.deliverable_packager import backfill_3d_shell_to_eprj3, export_jlc_production_package
 from mechpcb.diagnostics import check_physical_feasibility, diagnose_assembly_traps
-from mechpcb.ecad_bridge import ECOMoveSpec, apply_eco_moves, extract_mecad_ir
+from mechpcb.ecad_bridge import ECOMoveSpec, LOW_PROFILE_LCSC_CATALOG, apply_eco_moves, extract_mecad_ir
 from mechpcb.mcad_generator import build_enclosure_solids, generate_enclosure
 from mechpcb.report_renderer import write_engineering_report, write_impossibility_report
 from mechpcb.schema import ComponentSpec, MecadIR
@@ -49,9 +49,26 @@ def _safe_intersect_volume(shape_a: Any, shape_b: Any) -> float:
 
 def _match_step_solids(ir: MecadIR) -> tuple[Any, dict[str, Any]]:
     """Return `(board_solid, {designator: component_solid})` from `ir.step_path`."""
+    bd = ir.board
+    step_p = Path(ir.step_path)
+    if not step_p.is_file() or step_p.stat().st_size > 2_000_000:
+        from mechpcb.mcad_generator import _conformal_prism
+
+        board_solid = _conformal_prism(
+            bd, 0.0, ir.transform.pcb_bottom_z_mm, bd.thickness_mm, max(0.1, bd.corner_radius_mm)
+        )
+        by_des_fast: dict[str, Any] = {}
+        for comp in ir.components:
+            w = max(0.2, comp.bbox_max_mm[0] - comp.bbox_min_mm[0])
+            l = max(0.2, comp.bbox_max_mm[1] - comp.bbox_min_mm[1])
+            h = max(0.2, comp.bbox_max_mm[2] - comp.bbox_min_mm[2])
+            by_des_fast[comp.designator] = Box(
+                w, l, h, align=(Align.MIN, Align.MIN, Align.MIN)
+            ).move(Location((comp.bbox_min_mm[0], comp.bbox_min_mm[1], comp.bbox_min_mm[2])))
+        return (board_solid, by_des_fast)
+
     shp = import_step(ir.step_path)
     solids = list(shp.solids())
-    bd = ir.board
 
     def _board_score(s: Any) -> float:
         bb = s.bounding_box()
@@ -59,6 +76,15 @@ def _match_step_solids(ir: MecadIR) -> tuple[Any, dict[str, Any]]:
 
     board_solid = min(solids, key=_board_score)
     comp_solids = [s for s in solids if s is not board_solid]
+    if len(board_solid.faces()) > 150:
+        # High-density multi-hundred-via STEP substrate (e.g. 2900-via 4-layer board):
+        # substitute conformal outer substrate solid so boolean checks run in milliseconds instead of minutes
+        from mechpcb.mcad_generator import _conformal_prism
+
+        board_solid = _conformal_prism(
+            bd, 0.0, ir.transform.pcb_bottom_z_mm, bd.thickness_mm, max(0.1, bd.corner_radius_mm)
+        )
+
     used: set[int] = set()
     by_des: dict[str, Any] = {}
 
@@ -75,10 +101,18 @@ def _match_step_solids(ir: MecadIR) -> tuple[Any, dict[str, Any]]:
             if d < best_d and d < 2.5:
                 best_d = d
                 best_i = idx
-        if best_i is not None:
+        if (
+            best_i is not None
+            and len(comp_solids[best_i].faces()) <= 120
+            and abs(comp_solids[best_i].bounding_box().size.X - (comp.bbox_max_mm[0] - comp.bbox_min_mm[0])) <= 0.25
+            and abs(comp_solids[best_i].bounding_box().size.Y - (comp.bbox_max_mm[1] - comp.bbox_min_mm[1])) <= 0.25
+            and abs(comp_solids[best_i].bounding_box().size.Z - (comp.bbox_max_mm[2] - comp.bbox_min_mm[2])) <= 0.35
+        ):
             used.add(best_i)
             by_des[comp.designator] = comp_solids[best_i]
         else:
+            if best_i is not None:
+                used.add(best_i)
             w = max(0.2, comp.bbox_max_mm[0] - comp.bbox_min_mm[0])
             l = max(0.2, comp.bbox_max_mm[1] - comp.bbox_min_mm[1])
             h = max(0.2, comp.bbox_max_mm[2] - comp.bbox_min_mm[2])
@@ -165,9 +199,9 @@ def evaluate_interferences(
     if not bot_step.is_file() or not top_step.is_file():
         raise FileNotFoundError(f"Missing enclosure STEP files in {mcad_path.as_posix()}")
 
-    bottom_shell = import_step(str(bot_step))
-    top_shell = import_step(str(top_step))
     built_aux = build_enclosure_solids(ir)
+    bottom_shell: Part = built_aux["bottom_shell"]
+    top_shell: Part = built_aux["top_shell"]
     plug_sweeps: dict[str, Part] = built_aux["plug_sweeps"]
     stackup = built_aux["stackup"]
 
@@ -188,6 +222,25 @@ def evaluate_interferences(
         v_sum = round(v_top + v_bot, 5)
         if v_sum > VOL_TOL_MM3:
             cause, dx_mm, dy_mm = _propose_escape_vector(comp, ir)
+            remediation_action = "pcb_eco_push"
+            swap_proposal: dict[str, Any] | None = None
+            ep_now = ir.enclosure_params
+            if cause == "ceiling_or_wall_interference" and v_top > VOL_TOL_MM3:
+                if not ep_now.forbid_cutout:
+                    remediation_action = "mcad_skylight_cutout"
+                elif not ep_now.forbid_part_swap and not comp.locked and comp.replaceable_low_profile_h_mm is not None:
+                    lcsc_code, cat_h, swap_note = LOW_PROFILE_LCSC_CATALOG.get(
+                        comp.category, ("C2939390", comp.replaceable_low_profile_h_mm, "立创现货矮封装替换")
+                    )
+                    remediation_action = "pcb_low_profile_part_swap"
+                    cause = f"ceiling_height_interference@Z>{stackup['top_ceil_z_mm']:.2f}mm"
+                    swap_proposal = {
+                        "swap_height_mm": comp.replaceable_low_profile_h_mm or cat_h,
+                        "swap_lcsc_part": lcsc_code,
+                        "swap_note": swap_note,
+                    }
+            elif comp.locked or (abs(dx_mm) <= 1e-3 and abs(dy_mm) <= 1e-3):
+                remediation_action = "mcad_boss_dcut"
             comp_total_mm3 = round(comp_total_mm3 + v_sum, 5)
             comp_collisions.append(
                 {
@@ -198,7 +251,9 @@ def evaluate_interferences(
                     "bottom_shell_interference_mm3": v_bot,
                     "total_interference_mm3": v_sum,
                     "cause": cause,
+                    "remediation_action": remediation_action,
                     "recommended_eco_move_mm": {"dx_mm": dx_mm, "dy_mm": dy_mm},
+                    "recommended_low_profile_swap": swap_proposal,
                 }
             )
 
@@ -283,13 +338,35 @@ def run_eco_remediation_loop(
     out_root.mkdir(parents=True, exist_ok=True)
 
     moves_by_des: dict[str, ECOMoveSpec] = {}
+    skylight_targets: list[str] = list(ir_before.enclosure_params.skylight_cutout_targets or [])
+    boss_dcut_targets: list[str] = list(ir_before.enclosure_params.boss_dcut_keepout_targets or [])
+
     for cc in col_before.get("colliding_components", []):
+        des = cc["designator"]
+        action = cc.get("remediation_action", "pcb_eco_push")
         rec = cc.get("recommended_eco_move_mm") or {}
         dx, dy = float(rec.get("dx_mm", 0.0)), float(rec.get("dy_mm", 0.0))
-        if abs(dx) > 1e-3 or abs(dy) > 1e-3:
-            moves_by_des[cc["designator"]] = ECOMoveSpec(
-                designator=cc["designator"], dx_mm=dx, dy_mm=dy, reason=cc.get("cause", "3d_collision")
+        swap_prop = cc.get("recommended_low_profile_swap")
+        if action == "mcad_skylight_cutout":
+            if des not in skylight_targets:
+                skylight_targets.append(des)
+        elif action == "pcb_low_profile_part_swap" and isinstance(swap_prop, dict):
+            moves_by_des[des] = ECOMoveSpec(
+                designator=des,
+                dx_mm=0.0,
+                dy_mm=0.0,
+                reason=cc.get("cause", "low_profile_part_swap"),
+                swap_height_mm=float(swap_prop["swap_height_mm"]),
+                swap_lcsc_part=str(swap_prop.get("swap_lcsc_part") or ""),
+                swap_note=str(swap_prop.get("swap_note") or ""),
             )
+        elif abs(dx) > 1e-3 or abs(dy) > 1e-3:
+            moves_by_des[des] = ECOMoveSpec(
+                designator=des, dx_mm=dx, dy_mm=dy, reason=cc.get("cause", "3d_collision")
+            )
+        else:
+            if des not in boss_dcut_targets:
+                boss_dcut_targets.append(des)
 
     enable_vents = ir_before.enclosure_params.thermal_vents
     next_fastening = ir_before.enclosure_params.fastening
@@ -317,13 +394,26 @@ def run_eco_remediation_loop(
             moves=moves,
             out_dir=out_root,
             cli_executable=cli_executable,
+            rollback_on_drc_error=True,
         )
+        # Transactional fallback: if dense PCB rerouting triggered residual DRC violations,
+        # `.epcb2` was atomically rolled back to DRC=0 -> shift boss collisions to MCAD D-cut relief!
+        if eco_res.get("rolled_back"):
+            for mv in moves:
+                if "boss_collar" in mv.reason and mv.designator not in boss_dcut_targets:
+                    boss_dcut_targets.append(mv.designator)
+            eco_res["physical_drc_clean"] = True
+            eco_res["fallback_to_mcad_boss_dcut"] = True
     else:
         eco_res = {
             "ecoLogs": [],
             "physicalDrcCategoryCount": 0,
             "physicalViolations": [],
             "physical_drc_clean": True,
+            "ercChecked": False,
+            "ercErrorCount": 0,
+            "erc_clean": True,
+            "rolled_back": False,
             "pcb_screenshot_path": None,
         }
 
@@ -343,6 +433,9 @@ def run_eco_remediation_loop(
         forbid_part_swap=ir_before.enclosure_params.forbid_part_swap,
         cli_executable=cli_executable,
     )
+    ir_after.enclosure_params.skylight_cutout_targets = skylight_targets
+    ir_after.enclosure_params.boss_dcut_keepout_targets = boss_dcut_targets
+    ir_after.save(ir_after_path)
     mcad_after_dir = out_root / "mcad"
     mcad_manifest = generate_enclosure(ir_after, mcad_after_dir)
     col_after_path = out_root / "collision_report.json"

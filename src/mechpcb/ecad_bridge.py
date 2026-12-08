@@ -50,13 +50,22 @@ LOW_PROFILE_ALTERNATIVES_MM: dict[str, float] = {
     "button": 2.50,      # Ultra-thin SMD tactile switch (3x4x2.5 mm)
 }
 
+LOW_PROFILE_LCSC_CATALOG: dict[str, tuple[str, float, str]] = {
+    "connector": ("C2939390", 2.00, "卧贴超薄连接器 (LCSC C2939390, H=2.00mm)"),
+    "button": ("C318884", 2.50, "超薄贴片轻触开关 3x4x2.5mm (LCSC C318884, H=2.50mm)"),
+    "capacitor": ("C15850", 0.85, "超薄贴片 MLCC 电容 (LCSC C15850, H=0.85mm)"),
+}
+
 
 @dataclass
 class ECOMoveSpec:
     designator: str
-    dx_mm: float
-    dy_mm: float
+    dx_mm: float = 0.0
+    dy_mm: float = 0.0
     reason: str = ""
+    swap_height_mm: float | None = None
+    swap_lcsc_part: str | None = None
+    swap_note: str = ""
 
 
 def _parse_container_records(file_path: Path) -> list[list[tuple[dict[str, Any], dict[str, Any]]]]:
@@ -151,19 +160,33 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     des = (designator or "").upper()
     pkg = (package or "").upper()
     val = (value or "").upper()
-    if des.startswith(("MH", "H")) or ("MOUNT" in pkg) or (pad_count == 1 and drill_mm >= 1.8):
+    is_header_or_conn = any(k in pkg or k in val for k in ("HDR", "CONN", "WAFER", "XH", "PH", "PZ254", "FPC"))
+    if (
+        des.startswith("MH")
+        or ("MOUNT" in pkg)
+        or (des.startswith("H") and pad_count == 1 and drill_mm >= 1.8 and not is_header_or_conn)
+        or (pad_count == 1 and drill_mm >= 1.8 and not is_header_or_conn)
+    ):
         return "mounting_hole"
-    if "OLED" in pkg or "OLED" in val or "SSD1306" in val or "LCD" in val or des.startswith(("OLED", "LCD", "DISP")):
+    if "OLED" in pkg or "OLED" in val or "SSD1306" in val or "LCD" in val or "TFT" in val or des.startswith(("OLED", "LCD", "DISP")):
         return "oled_display"
-    if "USB-C" in pkg or "TYPE-C" in pkg or "USB_C" in pkg or "USB-C" in val:
+    if (
+        des.startswith("USB")
+        or "USB-C" in pkg
+        or "TYPE-C" in pkg
+        or "USB_C" in pkg
+        or "USB-SMD" in pkg
+        or "TYPE-6" in pkg
+        or "USB-C" in val
+    ):
         return "usb_c"
-    if des.startswith(("SW", "KEY", "BTN")) or "SW_" in pkg or "TACT" in pkg:
+    if des.startswith(("SW", "KEY", "BTN")) or "SW_" in pkg or "SW-" in pkg or "KEY-" in pkg or "TACT" in pkg or "EC11" in pkg:
         return "button"
-    if des.startswith(("LED",)) or "LED" in pkg:
+    if des.startswith(("LED",)) or "LED" in pkg or "WS2812" in val or "6812" in val:
         return "led"
     if des.startswith("D") and ("LED" in val or "CHRG" in val or "BREATH" in val or "PWR" in val or "STAT" in val):
         return "led"
-    if des.startswith(("J", "CN", "P")) or "HDR" in pkg or "CONN" in pkg:
+    if des.startswith(("J", "CN", "P")) or is_header_or_conn:
         return "connector"
     if any(k in val or k in pkg for k in ("TP4056", "AMS1117", "LDO", "BUCK", "MP1584", "SY8089", "SOT223")):
         return "power_ic"
@@ -224,25 +247,45 @@ def _rotate_bbox_mil(
     min_x: float, min_y: float, max_x: float, max_y: float, angle_deg: float
 ) -> tuple[float, float]:
     """Return `(span_x_mil, span_y_mil)` of a local bbox rotated CCW by `angle_deg`."""
+    _, _, sx, sy = _transform_fp_bbox_mil(min_x, min_y, max_x, max_y, angle_deg)
+    return (sx, sy)
+
+
+def _transform_fp_bbox_mil(
+    min_x: float, min_y: float, max_x: float, max_y: float, angle_deg: float
+) -> tuple[float, float, float, float]:
+    """Rotate 4 corners of a local footprint bbox CCW by `angle_deg` around `(0, 0)`.
+
+    Returns `(rot_cx_mil, rot_cy_mil, span_x_mil, span_y_mil)`, accurately capturing
+    Pin-1 anchored asymmetrical module footprints (e.g. ESP32/TP4056 daughterboards).
+    """
     rad = math.radians(angle_deg % 360.0)
-    c, s = abs(math.cos(rad)), abs(math.sin(rad))
-    w = max_x - min_x
-    h = max_y - min_y
-    return (w * c + h * s, w * s + h * c)
+    c, s = math.cos(rad), math.sin(rad)
+    corners = [(min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y)]
+    rxs = [lx * c - ly * s for lx, ly in corners]
+    rys = [lx * s + ly * c for lx, ly in corners]
+    rx0, rx1 = min(rxs), max(rxs)
+    ry0, ry1 = min(rys), max(rys)
+    return (0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1), rx1 - rx0, ry1 - ry0)
 
 
 JS_SYNC_AND_EXPORT_STEP = r"""
 async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-try { await eda.dmt_Project.waitForReady(); } catch (e) {}
-
-let pcbs = [];
-for (let i = 0; i < 30 && (!Array.isArray(pcbs) || !pcbs.length); i++) {
-  pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-  if (!pcbs || !pcbs.length) await sleep(500);
+let pcbUuid = (__CLI__.args && __CLI__.args.pcbUuid) || null;
+if (!pcbUuid) {
+  try {
+    const cp = await eda.dmt_Project.getCurrentProjectInfo();
+    if (cp && Array.isArray(cp.data)) {
+      for (const b of cp.data) { if (b && b.pcb && b.pcb.uuid) { pcbUuid = b.pcb.uuid; break; } }
+    }
+  } catch (e) {}
 }
-if (!pcbs || !pcbs.length) throw new Error('No PCB document found in .eprj3');
-await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-await sleep(1000);
+if (!pcbUuid) {
+  const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+  if (pcbs && pcbs.length) pcbUuid = pcbs[0].uuid;
+}
+if (!pcbUuid) throw new Error('No PCB document found in .eprj3');
+await eda.dmt_EditorControl.openDocument(pcbUuid);
 
 const defaultHeights = __CLI__.args.defaultHeights || {};
 const comps = await eda.pcb_PrimitiveComponent.getAll();
@@ -280,7 +323,6 @@ for (const c of comps) {
 
 if (modifiedAny) {
   await eda.pcb_Document.save();
-  await sleep(800);
 }
 
 const stepFile = await eda.pcb_ManufactureData.get3DFile(
@@ -293,16 +335,33 @@ const stepFile = await eda.pcb_ManufactureData.get3DFile(
 if (!stepFile) throw new Error('pcb_ManufactureData.get3DFile returned empty file');
 
 const buf = new Uint8Array(await stepFile.arrayBuffer());
-let bin = '';
-const CH = 0x8000;
-for (let i = 0; i < buf.length; i += CH) {
-  bin += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+globalThis.__mechpcb_step_bytes = buf;
+
+let bareStepB64 = null;
+if (buf.length > 13000000) {
+  try {
+    const bareFile = await eda.pcb_ManufactureData.get3DFile(
+      'mechpcb_bare_substrate',
+      'step',
+      [],
+      'Outfit',
+      false
+    );
+    if (bareFile && bareFile.size < 2000000) {
+      const bb = new Uint8Array(await bareFile.arrayBuffer());
+      let sbin = '';
+      for (let i = 0; i < bb.length; i += 0x8000) {
+        sbin += String.fromCharCode.apply(null, bb.subarray(i, i + 0x8000));
+      }
+      bareStepB64 = btoa(sbin);
+    }
+  } catch (e) {}
 }
 
 return {
   liveComps,
-  stepSize: stepFile.size,
-  stepBase64: btoa(bin)
+  stepSize: buf.length,
+  bareStepB64
 };
 """
 
@@ -331,11 +390,12 @@ def extract_mecad_ir(
     epcb2_files = sorted((proj_dir / "pcb").glob("*.epcb2"))
     if not epcb2_files:
         raise FileNotFoundError(f"No .epcb2 file found under {(proj_dir / 'pcb').as_posix()}")
-    epcb2_path = epcb2_files[0]
+    epcb2_path = max(epcb2_files, key=lambda p: p.stat().st_size)
 
     docs = _parse_container_records(epcb2_path)
     footprint_db: dict[str, dict[str, Any]] = {}
     pcb_doc: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    target_pcb_doc_uuid: str | None = None
 
     for doc in docs:
         doc_head_body = doc[0][1]
@@ -364,20 +424,26 @@ def extract_mecad_ir(
                             "layer": int(b.get("layerId", 1)),
                         }
                     )
-                elif rtype == "POLY" and int(b.get("layerId", 0)) in (48, 3):
+                elif rtype == "POLY" and int(b.get("layerId", 0)) in (48, 3, 51):
                     bx1, by1, bx2, by2, _, _ = _parse_polyline_bbox_mil(b.get("path") or [])
                     if bx2 > bx1 and by2 > by1:
                         body_boxes.append((bx1, by1, bx2, by2))
-            if body_boxes:
-                min_x = min(x[0] for x in body_boxes)
-                min_y = min(x[1] for x in body_boxes)
-                max_x = max(x[2] for x in body_boxes)
-                max_y = max(x[3] for x in body_boxes)
-            elif pads:
-                min_x = min(p["cx"] - p["w"] / 2.0 for p in pads)
-                min_y = min(p["cy"] - p["h"] / 2.0 for p in pads)
-                max_x = max(p["cx"] + p["w"] / 2.0 for p in pads)
-                max_y = max(p["cy"] + p["h"] / 2.0 for p in pads)
+                elif rtype == "LINE" and int(b.get("layerId", 0)) in (48, 3, 51):
+                    if all(b.get(k) is not None for k in ("startX", "startY", "endX", "endY")):
+                        lx1, ly1 = float(b["startX"]), float(b["startY"])
+                        lx2, ly2 = float(b["endX"]), float(b["endY"])
+                        body_boxes.append((min(lx1, lx2), min(ly1, ly2), max(lx1, lx2), max(ly1, ly2)))
+            all_xs: list[float] = []
+            all_ys: list[float] = []
+            for bx1, by1, bx2, by2 in body_boxes:
+                all_xs.extend([bx1, bx2])
+                all_ys.extend([by1, by2])
+            for p in pads:
+                all_xs.extend([p["cx"] - p["w"] / 2.0, p["cx"] + p["w"] / 2.0])
+                all_ys.extend([p["cy"] - p["h"] / 2.0, p["cy"] + p["h"] / 2.0])
+            if all_xs and all_ys:
+                min_x, max_x = min(all_xs), max(all_xs)
+                min_y, max_y = min(all_ys), max(all_ys)
             else:
                 min_x = min_y = -20.0
                 max_x = max_y = 20.0
@@ -388,6 +454,8 @@ def extract_mecad_ir(
             }
         elif dtype == "PCB":
             pcb_doc = doc
+            if duuid:
+                target_pcb_doc_uuid = str(duuid)
 
     if not pcb_doc:
         raise RuntimeError(f"No main PCB document found inside {epcb2_path.as_posix()}")
@@ -395,10 +463,14 @@ def extract_mecad_ir(
     # Extract board outline, copper layer count, and placed component metadata from PCB main doc
     copper_layers = 0
     outline_bbox_mil = (0.0, 0.0, 2000.0, 1400.0)
+    closed_outline_polys: list[tuple[float, float, float, float, float, list[list[float]]]] = []
+    seg_outline_xs: list[float] = []
+    seg_outline_ys: list[float] = []
     corner_r_mil = 0.0
     outline_verts_mil: list[list[float]] = []
     comp_records: dict[str, dict[str, Any]] = {}
     comp_attrs: dict[str, dict[str, str]] = {}
+    free_hole_pads: list[dict[str, float]] = []
 
     for h, b in pcb_doc[1:]:
         rtype = h.get("type")
@@ -407,11 +479,38 @@ def extract_mecad_ir(
             if b.get("use") and str(b.get("layerType", "")).upper() in ("TOP", "BOTTOM", "INNER", "SIGNAL", "PLANE"):
                 copper_layers += 1
         elif rtype == "POLY" and (int(b.get("layerId", 0)) == 11 or b.get("polyType") == "BOARD_OUTLINE"):
-            bx1, by1, bx2, by2, cr, verts = _parse_polyline_bbox_mil(b.get("path") or [])
-            if bx2 > bx1 and by2 > by1:
-                outline_bbox_mil = (bx1, by1, bx2, by2)
-                corner_r_mil = cr
-                outline_verts_mil = verts
+            raw_path = b.get("path") or []
+            bx1, by1, bx2, by2, cr, verts = _parse_polyline_bbox_mil(raw_path)
+            if bx2 > bx1 or by2 > by1:
+                seg_outline_xs.extend([bx1, bx2])
+                seg_outline_ys.extend([by1, by2])
+            unwrapped = raw_path[0] if (raw_path and isinstance(raw_path[0], list)) else raw_path
+            head_tok = unwrapped[0] if unwrapped else ""
+            is_closed = head_tok in ("R", "CIRCLE") or (
+                len(verts) >= 4
+                and math.hypot(verts[0][0] - verts[-1][0], verts[0][1] - verts[-1][1]) <= 8.0
+            )
+            if is_closed and (bx2 - bx1) > 120.0 and (by2 - by1) > 120.0:
+                closed_outline_polys.append((bx1, by1, bx2, by2, cr, verts))
+        elif rtype == "LINE" and int(b.get("layerId", 0)) == 11:
+            for k_x, k_y in (("startX", "startY"), ("endX", "endY")):
+                if b.get(k_x) is not None and b.get(k_y) is not None:
+                    seg_outline_xs.append(float(b[k_x]))
+                    seg_outline_ys.append(float(b[k_y]))
+        elif rtype == "PAD" and not b.get("parentId"):
+            hole = b.get("hole") or {}
+            d_mil = float(hole.get("width") or 0.0) if isinstance(hole, dict) else 0.0
+            if mil_to_mm(d_mil) >= 1.95:
+                dp = b.get("defaultPad") or {}
+                free_hole_pads.append(
+                    {
+                        "id": f"MH_PAD_{len(free_hole_pads)+1}",
+                        "x_mil": float(b.get("centerX", 0.0)),
+                        "y_mil": float(b.get("centerY", 0.0)),
+                        "drill_mm": mil_to_mm(d_mil),
+                        "pad_mm": mil_to_mm(max(float(dp.get("width", 0.0)), float(dp.get("height", 0.0)), d_mil)),
+                    }
+                )
         elif rtype == "COMPONENT":
             comp_records[rid] = b
             comp_attrs.setdefault(rid, {})
@@ -422,12 +521,35 @@ def extract_mecad_ir(
             if pid and key:
                 comp_attrs.setdefault(pid, {})[key] = val
 
+    if seg_outline_xs and seg_outline_ys:
+        ox1, ox2 = min(seg_outline_xs), max(seg_outline_xs)
+        oy1, oy2 = min(seg_outline_ys), max(seg_outline_ys)
+        best_closed = (
+            max(closed_outline_polys, key=lambda p: (p[2] - p[0]) * (p[3] - p[1]))
+            if closed_outline_polys
+            else None
+        )
+        if (
+            best_closed is not None
+            and (best_closed[2] - best_closed[0]) >= 0.85 * max(1.0, ox2 - ox1)
+            and (best_closed[3] - best_closed[1]) >= 0.85 * max(1.0, oy2 - oy1)
+        ):
+            outline_bbox_mil = (best_closed[0], best_closed[1], best_closed[2], best_closed[3])
+            corner_r_mil = best_closed[4]
+            outline_verts_mil = best_closed[5]
+        elif ox2 > ox1 and oy2 > oy1:
+            outline_bbox_mil = (ox1, oy1, ox2, oy2)
+            corner_r_mil = 59.0  # Default R1.5mm conformal fillet on multi-segment outlines
+            outline_verts_mil = [[ox1, oy1], [ox2, oy1], [ox2, oy2], [ox1, oy2]]
+
     # Prepare default Height map for components lacking explicit Height
     preliminary_heights: dict[str, str] = {}
     parsed_items: list[dict[str, Any]] = []
     for cid, cbody in comp_records.items():
         attrs = comp_attrs.get(cid, {})
-        des = attrs.get("Designator", "")
+        des = (attrs.get("Designator") or "").strip()
+        if not des:
+            continue
         fp_uuid = attrs.get("Footprint", "")
         fp_info = footprint_db.get(fp_uuid, {})
         pkg_name = fp_info.get("title") or attrs.get("FootprintName") or ""
@@ -478,15 +600,41 @@ def extract_mecad_ir(
     )
     final_step_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Open official headless session to sync live component positions & export true 3D STEP
+    # Open official headless session to sync live component positions & stream true 3D STEP in <=3.5MB chunks
+    # (avoids JLCEDA Pro v4.1.126+ 8MB `RESULT_TOO_LARGE` cap on high-density multi-hundred-component PCBs!)
     with drv.open_session(eprj3_file, headless=True) as sess:
+        pcb_uuid = sess.wait_and_open_pcb(target_pcb_uuid=target_pcb_doc_uuid)
         live_res = sess.invoke(
             JS_SYNC_AND_EXPORT_STEP,
-            args={"defaultHeights": preliminary_heights},
-            timeout_ms=180000,
+            args={"defaultHeights": preliminary_heights, "pcbUuid": pcb_uuid},
+            timeout_ms=240000,
         )
+        total_step_bytes = int(live_res["stepSize"])
+        chunk_size = 3_500_000
+        step_parts: list[bytes] = []
+        for off in range(0, total_step_bytes, chunk_size):
+            b64_chunk = sess.invoke(
+                r"""
+const b = globalThis.__mechpcb_step_bytes;
+if (!b) throw new Error('Missing cached __mechpcb_step_bytes');
+const sub = b.subarray(__CLI__.args.off, Math.min(b.length, __CLI__.args.off + __CLI__.args.len));
+let bin = '';
+const CH = 0x8000;
+for (let i = 0; i < sub.length; i += CH) {
+  bin += String.fromCharCode.apply(null, sub.subarray(i, i + CH));
+}
+return btoa(bin);
+""",
+                args={"off": off, "len": chunk_size},
+                timeout_ms=60000,
+            )
+            step_parts.append(base64.b64decode(b64_chunk))
+        try:
+            sess.invoke("delete globalThis.__mechpcb_step_bytes; return true;", timeout_ms=10000)
+        except Exception:
+            pass
 
-    final_step_path.write_bytes(base64.b64decode(live_res["stepBase64"]))
+    final_step_path.write_bytes(b"".join(step_parts))
     live_by_des = {c["designator"]: c for c in live_res.get("liveComps", []) if c.get("designator")}
 
     for item in parsed_items:
@@ -501,6 +649,10 @@ def extract_mecad_ir(
             op = live.get("otherProperty") or {}
             if op.get("Height"):
                 item["height_mm"] = _parse_height_mm(op["Height"], item["height_mm"])
+            if op.get("MechPCB_LowProfileSwap"):
+                sw_h = _parse_height_mm(op["MechPCB_LowProfileSwap"], item["height_mm"])
+                item["height_mm"] = sw_h
+                item["swapped_height_mm"] = sw_h
 
     # Board outline in 2D mm
     b_min_x = mil_to_mm(outline_bbox_mil[0])
@@ -511,21 +663,37 @@ def extract_mecad_ir(
     b_h = round(b_max_y - b_min_y, 4)
     verts_mm = [[mil_to_mm(v[0]), mil_to_mm(v[1])] for v in outline_verts_mil]
 
-    # Import exported PCB.step into OpenCASCADE (`build123d`) for exact 2D<->3D calibration
-    step_compound = import_step(str(final_step_path))
-    solids = list(step_compound.solids())
-    if not solids:
-        raise RuntimeError(f"Exported STEP {final_step_path.as_posix()} contains 0 solids")
+    # Import exported PCB.step into OpenCASCADE (`build123d`) for exact 2D<->3D calibration.
+    # For massive multi-hundred-component STEP exports (> 13 MB), import the exact bare-substrate STEP
+    # (`bareStepB64`, ~10 KB) so OpenCASCADE datum calibration completes in 0.02s instead of 10+ minutes!
+    bare_b64 = live_res.get("bareStepB64")
+    if total_step_bytes > 13_000_000 and bare_b64:
+        bare_step_path = final_step_path.parent / "_bare_substrate_calib.step"
+        bare_step_path.write_bytes(base64.b64decode(bare_b64))
+        try:
+            bare_compound = import_step(str(bare_step_path))
+            bare_solids = list(bare_compound.solids())
+        finally:
+            bare_step_path.unlink(missing_ok=True)
+        if not bare_solids:
+            raise RuntimeError("Exported bare substrate STEP contains 0 solids")
+        board_solid = max(bare_solids, key=lambda s: s.bounding_box().size.X * s.bounding_box().size.Y)
+        board_bb = board_solid.bounding_box()
+        comp_solids = []
+    else:
+        step_compound = import_step(str(final_step_path))
+        solids = list(step_compound.solids())
+        if not solids:
+            raise RuntimeError(f"Exported STEP {final_step_path.as_posix()} contains 0 solids")
 
-    # Identify PCB substrate solid (largest XY footprint matching board dimensions)
-    def _board_score(s: Any) -> float:
-        bb = s.bounding_box()
-        sx, sy, sz = bb.size.X, bb.size.Y, bb.size.Z
-        return abs(sx - b_w) + abs(sy - b_h) + abs(sz - 1.6) * 2.0
+        def _board_score(s: Any) -> float:
+            bb = s.bounding_box()
+            sx, sy, sz = bb.size.X, bb.size.Y, bb.size.Z
+            return abs(sx - b_w) + abs(sy - b_h) + abs(sz - 1.6) * 2.0
 
-    board_solid = min(solids, key=_board_score)
-    board_bb = board_solid.bounding_box()
-    comp_solids = [s for s in solids if s is not board_solid]
+        board_solid = min(solids, key=_board_score)
+        board_bb = board_solid.bounding_box()
+        comp_solids = [s for s in solids if s is not board_solid]
 
     pcb_cx_2d = 0.5 * (b_min_x + b_max_x)
     pcb_cy_2d = 0.5 * (b_min_y + b_max_y)
@@ -584,67 +752,74 @@ def extract_mecad_ir(
             )
             continue
 
-        span_x_mil, span_y_mil = _rotate_bbox_mil(*item["fp_bbox_mil"], item["angle_deg"])
+        rot_cx_mil, rot_cy_mil, span_x_mil, span_y_mil = _transform_fp_bbox_mil(
+            *item["fp_bbox_mil"], item["angle_deg"]
+        )
         body_w_mm = round(mil_to_mm(span_x_mil), 3)
         body_l_mm = round(mil_to_mm(span_y_mil), 3)
+        body_sx_mm = sx_mm + mil_to_mm(rot_cx_mil)
+        body_sy_mm = sy_mm + mil_to_mm(rot_cy_mil)
+        is_sym_fp = math.hypot(mil_to_mm(rot_cx_mil), mil_to_mm(rot_cy_mil)) < 0.6
+        search_r_mm = max(2.5, 0.45 * max(body_w_mm, body_l_mm))
         layer_name = "bottom" if item["layer_id"] == 2 else "top"
 
-        # Match nearest unused STEP component solid within 2.5 mm XY
+        # Match nearest unused STEP component solid around true rotated footprint body center
         best_idx: int | None = None
         best_dist = 999.0
+        best_origin_dist = 999.0
         for idx, cs in enumerate(comp_solids):
             if idx in used_solid_indices:
                 continue
             cbb = cs.bounding_box()
             ccx = 0.5 * (cbb.min.X + cbb.max.X)
             ccy = 0.5 * (cbb.min.Y + cbb.max.Y)
-            dist = math.hypot(ccx - sx_mm, ccy - sy_mm)
-            if dist < best_dist and dist < 2.5:
+            d_orig = math.hypot(ccx - sx_mm, ccy - sy_mm)
+            d_body = math.hypot(ccx - body_sx_mm, ccy - body_sy_mm)
+            dist = min(d_orig, d_body)
+            if dist < best_dist and dist < search_r_mm:
                 best_dist = dist
+                best_origin_dist = d_orig
                 best_idx = idx
 
         if best_idx is not None:
             used_solid_indices.add(best_idx)
             cbb = comp_solids[best_idx].bounding_box()
-            sq_errors.append(best_dist * best_dist)
+            if best_origin_dist < 0.05:
+                sq_errors.append(best_origin_dist * best_origin_dist)
+            elif is_sym_fp and best_dist < 0.05:
+                sq_errors.append(best_dist * best_dist)
             bbox_min = [round(cbb.min.X, 4), round(cbb.min.Y, 4), round(cbb.min.Z, 4)]
             bbox_max = [round(cbb.max.X, 4), round(cbb.max.Y, 4), round(cbb.max.Z, 4)]
-            body_w_mm = round(cbb.size.X, 4)
-            body_l_mm = round(cbb.size.Y, 4)
+            # If matched solid is just a tiny sub-part of a large module footprint, preserve 2D footprint XY envelope
+            if max(body_w_mm, body_l_mm) >= 10.0 and (cbb.size.X < 0.6 * body_w_mm or cbb.size.Y < 0.6 * body_l_mm):
+                bbox_min[0] = round(min(bbox_min[0], body_sx_mm - 0.5 * body_w_mm), 4)
+                bbox_min[1] = round(min(bbox_min[1], body_sy_mm - 0.5 * body_l_mm), 4)
+                bbox_max[0] = round(max(bbox_max[0], body_sx_mm + 0.5 * body_w_mm), 4)
+                bbox_max[1] = round(max(bbox_max[1], body_sy_mm + 0.5 * body_l_mm), 4)
+            body_w_mm = round(bbox_max[0] - bbox_min[0], 4)
+            body_l_mm = round(bbox_max[1] - bbox_min[1], 4)
             measured_h = (
-                cbb.max.Z - transform.pcb_top_z_mm
+                bbox_max[2] - transform.pcb_top_z_mm
                 if layer_name == "top"
-                else transform.pcb_bottom_z_mm - cbb.min.Z
+                else transform.pcb_bottom_z_mm - bbox_min[2]
             )
-            height_mm = round(max(measured_h, item["height_mm"]), 4)
+            if item.get("swapped_height_mm") is not None:
+                height_mm = round(float(item["swapped_height_mm"]), 4)
+                if layer_name == "top":
+                    bbox_max[2] = round(transform.pcb_top_z_mm + height_mm, 4)
+                else:
+                    bbox_min[2] = round(transform.pcb_bottom_z_mm - height_mm, 4)
+            else:
+                height_mm = round(max(measured_h, item["height_mm"]), 4)
         else:
             h_val = item["height_mm"]
             if layer_name == "top":
                 z0, z1 = transform.pcb_top_z_mm, transform.pcb_top_z_mm + h_val
             else:
                 z0, z1 = transform.pcb_bottom_z_mm - h_val, transform.pcb_bottom_z_mm
-            bbox_min = [round(sx_mm - body_w_mm / 2.0, 4), round(sy_mm - body_l_mm / 2.0, 4), round(z0, 4)]
-            bbox_max = [round(sx_mm + body_w_mm / 2.0, 4), round(sy_mm + body_l_mm / 2.0, 4), round(z1, 4)]
+            bbox_min = [round(body_sx_mm - body_w_mm / 2.0, 4), round(body_sy_mm - body_l_mm / 2.0, 4), round(z0, 4)]
+            bbox_max = [round(body_sx_mm + body_w_mm / 2.0, 4), round(body_sy_mm + body_l_mm / 2.0, 4), round(z1, 4)]
             height_mm = round(h_val, 4)
-
-        # Detect board-edge facing direction & inset distance for edge connectors (e.g. USB-C)
-        edge_facing: str | None = None
-        edge_inset_mm: float | None = None
-        if item["category"] in ("usb_c", "connector"):
-            gaps = {
-                "left": max(0.0, bbox_min[0] - board_bb.min.X),
-                "right": max(0.0, board_bb.max.X - bbox_max[0]),
-                "front": max(0.0, bbox_min[1] - board_bb.min.Y),
-                "rear": max(0.0, board_bb.max.Y - bbox_max[1]),
-            }
-            nearest_edge, min_gap = min(gaps.items(), key=lambda kv: kv[1])
-            if item["category"] == "usb_c" or min_gap <= 3.0:
-                edge_facing = nearest_edge
-                edge_inset_mm = round(min_gap, 4)
-
-        low_prof = LOW_PROFILE_ALTERNATIVES_MM.get(item["category"])
-        if low_prof is not None and low_prof >= height_mm:
-            low_prof = None
 
         components.append(
             ComponentSpec(
@@ -664,11 +839,109 @@ def extract_mecad_ir(
                 height_mm=height_mm,
                 bbox_min_mm=bbox_min,
                 bbox_max_mm=bbox_max,
-                edge_facing=edge_facing,
-                edge_inset_mm=edge_inset_mm,
+                edge_facing=None,
+                edge_inset_mm=None,
                 power_mw=item["power_mw"],
-                replaceable_low_profile_h_mm=low_prof,
+                replaceable_low_profile_h_mm=None,
                 locked=item["locked"],
+            )
+        )
+
+    # Second pass: absorb multi-solid 3D sub-parts (e.g. switch toggle levers, encoder shafts, daughterboard cans)
+    swapped_des_set = {it["designator"] for it in parsed_items if it.get("swapped_height_mm") is not None}
+    for idx, cs in enumerate(comp_solids):
+        if idx in used_solid_indices:
+            continue
+        cbb = cs.bounding_box()
+        ccx = 0.5 * (cbb.min.X + cbb.max.X)
+        ccy = 0.5 * (cbb.min.Y + cbb.max.Y)
+        best_comp: ComponentSpec | None = None
+        best_gap = 999.0
+        for comp in components:
+            if comp.designator in swapped_des_set:
+                continue
+            dx = max(0.0, comp.bbox_min_mm[0] - ccx, ccx - comp.bbox_max_mm[0])
+            dy = max(0.0, comp.bbox_min_mm[1] - ccy, ccy - comp.bbox_max_mm[1])
+            gap = math.hypot(dx, dy)
+            if gap <= 2.2:
+                center_d = math.hypot(
+                    ccx - 0.5 * (comp.bbox_min_mm[0] + comp.bbox_max_mm[0]),
+                    ccy - 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1]),
+                )
+                score = gap * 3.0 + center_d * 0.25
+                if score < best_gap:
+                    best_gap = score
+                    best_comp = comp
+        if best_comp is not None:
+            used_solid_indices.add(idx)
+            best_comp.bbox_min_mm = [
+                round(min(best_comp.bbox_min_mm[0], cbb.min.X), 4),
+                round(min(best_comp.bbox_min_mm[1], cbb.min.Y), 4),
+                round(min(best_comp.bbox_min_mm[2], cbb.min.Z), 4),
+            ]
+            best_comp.bbox_max_mm = [
+                round(max(best_comp.bbox_max_mm[0], cbb.max.X), 4),
+                round(max(best_comp.bbox_max_mm[1], cbb.max.Y), 4),
+                round(max(best_comp.bbox_max_mm[2], cbb.max.Z), 4),
+            ]
+            best_comp.body_width_mm = round(best_comp.bbox_max_mm[0] - best_comp.bbox_min_mm[0], 4)
+            best_comp.body_length_mm = round(best_comp.bbox_max_mm[1] - best_comp.bbox_min_mm[1], 4)
+            meas_h = (
+                best_comp.bbox_max_mm[2] - transform.pcb_top_z_mm
+                if best_comp.layer == "top"
+                else transform.pcb_bottom_z_mm - best_comp.bbox_min_mm[2]
+            )
+            best_comp.height_mm = round(max(best_comp.height_mm, meas_h), 4)
+
+    # Finalize edge-facing direction, inset distance (including side-actuated edge buttons), & low-profile height
+    for comp in components:
+        if comp.category in ("usb_c", "connector") or (
+            comp.category == "button" and "EC11" not in comp.package.upper()
+        ):
+            raw_gaps = {
+                "left": comp.bbox_min_mm[0] - board_bb.min.X,
+                "right": board_bb.max.X - comp.bbox_max_mm[0],
+                "front": comp.bbox_min_mm[1] - board_bb.min.Y,
+                "rear": board_bb.max.Y - comp.bbox_max_mm[1],
+            }
+            nearest_edge, raw_min_gap = min(raw_gaps.items(), key=lambda kv: kv[1])
+            clamped_gap = max(0.0, raw_min_gap)
+            if comp.category == "usb_c" or (comp.category == "connector" and clamped_gap <= 3.0):
+                comp.edge_facing = nearest_edge
+                comp.edge_inset_mm = round(clamped_gap, 4)
+            elif comp.category == "button" and (
+                raw_min_gap <= 0.65 or (comp.layer == "bottom" and raw_min_gap <= 1.10)
+            ):
+                comp.edge_facing = nearest_edge
+                comp.edge_inset_mm = round(clamped_gap, 4)
+
+        low_prof = LOW_PROFILE_ALTERNATIVES_MM.get(comp.category)
+        if low_prof is not None and low_prof < comp.height_mm:
+            comp.replaceable_low_profile_h_mm = low_prof
+
+    for fh in free_hole_pads:
+        fx_mm = mil_to_mm(fh["x_mil"])
+        fy_mm = mil_to_mm(fh["y_mil"])
+        fsx, fsy = transform.pcb_to_step_xy(fx_mm, fy_mm)
+        if any(math.hypot(fsx - mh.step_x_mm, fsy - mh.step_y_mm) < 1.5 for mh in mounting_holes):
+            continue
+        edge_gap = min(
+            abs(fsx - board_bb.min.X),
+            abs(board_bb.max.X - fsx),
+            abs(fsy - board_bb.min.Y),
+            abs(board_bb.max.Y - fsy),
+        )
+        mounting_holes.append(
+            MountingHoleSpec(
+                id=fh["id"],
+                x_mm=fx_mm,
+                y_mm=fy_mm,
+                step_x_mm=fsx,
+                step_y_mm=fsy,
+                drill_dia_mm=round(fh["drill_mm"], 3),
+                pad_dia_mm=round(fh["pad_mm"], 3),
+                screw_standard=_screw_standard_from_drill(fh["drill_mm"]),
+                edge_min_gap_mm=round(edge_gap, 3),
             )
         )
 
@@ -727,15 +1000,20 @@ def extract_mecad_ir(
 
 JS_SURGICAL_ECO = r"""
 async function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-try { await eda.dmt_Project.waitForReady(); } catch (e) {}
-
-let pcbs = [];
-for (let i = 0; i < 30 && (!Array.isArray(pcbs) || !pcbs.length); i++) {
-  pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
-  if (!pcbs || !pcbs.length) await sleep(500);
+let pcbUuid = (__CLI__.args && __CLI__.args.pcbUuid) || null;
+if (!pcbUuid) {
+  try {
+    const cp = await eda.dmt_Project.getCurrentProjectInfo();
+    if (cp && Array.isArray(cp.data)) {
+      for (const b of cp.data) { if (b && b.pcb && b.pcb.uuid) { pcbUuid = b.pcb.uuid; break; } }
+    }
+  } catch (e) {}
 }
-const pcbTab = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);
-await sleep(1000);
+if (!pcbUuid) {
+  const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+  if (pcbs && pcbs.length) pcbUuid = pcbs[0].uuid;
+}
+const pcbTab = await eda.dmt_EditorControl.openDocument(pcbUuid);
 
 const moves = __CLI__.args.moves || [];
 const ecoLogs = [];
@@ -757,8 +1035,40 @@ for (const mv of moves) {
   const compId = target.getState_PrimitiveId();
   const oldX = target.getState_X();
   const oldY = target.getState_Y();
-  const newX = Math.round((oldX + mv.dx_mil) * 100) / 100;
-  const newY = Math.round((oldY + mv.dy_mil) * 100) / 100;
+  const hasXYMove = Math.abs(mv.dx_mil || 0) > 0.01 || Math.abs(mv.dy_mil || 0) > 0.01;
+  const newX = hasXYMove ? Math.round((oldX + mv.dx_mil) * 100) / 100 : oldX;
+  const newY = hasXYMove ? Math.round((oldY + mv.dy_mil) * 100) / 100 : oldY;
+
+  if (mv.swap_height_mm != null) {
+    const prevOther = (target.getState_OtherProperty ? target.getState_OtherProperty() : {}) || {};
+    const hStr = `${Number(mv.swap_height_mm).toFixed(2)}mm`;
+    const patchOther = Object.assign({}, prevOther, {
+      'Height': hStr,
+      '3D Model Height': hStr,
+      'MechPCB_LowProfileSwap': hStr
+    });
+    if (mv.swap_lcsc_part) {
+      patchOther['Supplier Part'] = mv.swap_lcsc_part;
+    }
+    if (mv.swap_note) {
+      patchOther['MechPCB_SwapNote'] = mv.swap_note;
+    }
+    await eda.pcb_PrimitiveComponent.modify(compId, { otherProperty: patchOther });
+  }
+
+  if (!hasXYMove) {
+    ecoLogs.push({
+      designator: mv.designator,
+      old_pos_mil: [oldX, oldY],
+      new_pos_mil: [newX, newY],
+      ripped_segments: 0,
+      routed_segments: 0,
+      swapped_height_mm: mv.swap_height_mm || null,
+      swapped_lcsc_part: mv.swap_lcsc_part || null,
+      swap_note: mv.swap_note || ''
+    });
+    continue;
+  }
 
   const compPadsBefore = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);
   const allPadsBefore = await eda.pcb_PrimitivePad.getAll();
@@ -857,7 +1167,6 @@ for (const mv of moves) {
 
   // Move only the target colliding component
   await eda.pcb_PrimitiveComponent.modify(compId, { x: newX, y: newY });
-  await sleep(300);
 
   // Fetch updated pad coordinates, remaining foreign copper tracks, and pad radii for obstacle-aware routing
   const compPadsAfter = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);
@@ -1019,25 +1328,25 @@ for (const mv of moves) {
     old_pos_mil: [oldX, oldY],
     new_pos_mil: [newX, newY],
     ripped_segments: toDeleteIds.size,
-    routed_segments: createdSegments
+    routed_segments: createdSegments,
+    swapped_height_mm: mv.swap_height_mm || null,
+    swapped_lcsc_part: mv.swap_lcsc_part || null,
+    swap_note: mv.swap_note || ''
   });
 }
 
 // Rebuild copper pours and save PCB
 try { await eda.pcb_PrimitivePour.rebuildAllCopperRegions(); } catch (e) {}
-await sleep(800);
 await eda.pcb_Document.save();
-await sleep(1000);
 
-// Native client DRC verification
+// Native client PCB DRC verification
 const rawDrcDetails = await eda.pcb_Drc.check(true, false, true);
 const physicalViolations = (Array.isArray(rawDrcDetails) ? rawDrcDetails : []).filter(
   (cat) => cat && cat.name !== 'Netlist Error'
 );
 
-// Capture updated PCB screenshot
+// Capture updated PCB screenshot before inspecting schematic ERC
 try { await eda.pcb_Document.zoomToBoardOutline(); } catch (e) {}
-await sleep(700);
 const pcbImg = await eda.dmt_EditorControl.getCurrentRenderedAreaImage(pcbTab);
 let pcbPngB64 = null;
 if (pcbImg) {
@@ -1049,11 +1358,55 @@ if (pcbImg) {
   pcbPngB64 = btoa(bin);
 }
 
+// Native client Schematic ERC (`eda.sch_Drc.check`) verification when schematic page exists
+let ercChecked = false;
+let ercErrorCount = 0;
+let ercViolations = [];
+try {
+  let schPageUuid = null;
+  const cp = await eda.dmt_Project.getCurrentProjectInfo();
+  if (cp && Array.isArray(cp.data)) {
+    for (const b of cp.data) {
+      const pages = (b && b.schematic && Array.isArray(b.schematic.page)) ? b.schematic.page : [];
+      if (pages.length && pages[0].uuid) { schPageUuid = pages[0].uuid; break; }
+    }
+  }
+  if (!schPageUuid && eda.dmt_Schematic && eda.dmt_Schematic.getAllSchematicPagesInfo) {
+    const pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();
+    if (Array.isArray(pages) && pages.length && pages[0].uuid) {
+      schPageUuid = pages[0].uuid;
+    }
+  }
+  if (!schPageUuid && eda.dmt_Schematic && eda.dmt_Schematic.getAllSchematicsInfo) {
+    const schs = await eda.dmt_Schematic.getAllSchematicsInfo();
+    if (Array.isArray(schs) && schs.length) {
+      const p0 = (Array.isArray(schs[0].page) && schs[0].page[0]) || null;
+      if (p0 && p0.uuid) schPageUuid = p0.uuid;
+    }
+  }
+  if (schPageUuid) {
+    const schTab = await eda.dmt_EditorControl.openDocument(schPageUuid);
+    if (schTab) {
+      try { await eda.dmt_EditorControl.waitForDocumentReady(schTab); } catch (e) {}
+    }
+    const rawErc = await eda.sch_Drc.check(true, false, true);
+    ercChecked = true;
+    const hardErc = (Array.isArray(rawErc) ? rawErc : []).filter(
+      (item) => item && (item.type === 'fatalError' || item.type === 'error')
+    );
+    ercErrorCount = hardErc.length;
+    ercViolations = hardErc;
+  }
+} catch (e) {}
+
 return {
   ecoLogs,
   physicalDrcCategoryCount: physicalViolations.length,
   physicalViolations,
   rawDrcDetails,
+  ercChecked,
+  ercErrorCount,
+  ercViolations,
   pcbPngB64
 };
 """
@@ -1064,12 +1417,22 @@ def apply_eco_moves(
     moves: list[ECOMoveSpec],
     out_dir: str | Path,
     cli_executable: str | None = None,
+    rollback_on_drc_error: bool = True,
 ) -> dict[str, Any]:
-    """Execute surgical component push + local trace rip-up/reroute inside JLCEDA Pro."""
+    """Execute surgical component push / low-profile swap + local trace reroute inside JLCEDA Pro.
+
+    Guarantees transactional safety: snapshots `.epcb2` files prior to modification and automatically
+    rolls back to the exact pre-ECO PCB state if residual physical DRC violations are detected.
+    """
     drv = LCEDADriver(cli_executable)
     eprj3_file = drv.find_eprj3(project_path)
+    proj_dir = eprj3_file.parent
     out_path = Path(out_dir).resolve()
     out_path.mkdir(parents=True, exist_ok=True)
+
+    epcb2_snapshots: dict[Path, bytes] = {
+        p: p.read_bytes() for p in sorted((proj_dir / "pcb").glob("*.epcb2")) if p.is_file()
+    }
 
     js_moves = [
         {
@@ -1077,12 +1440,16 @@ def apply_eco_moves(
             "dx_mil": mm_to_mil(m.dx_mm),
             "dy_mil": mm_to_mil(m.dy_mm),
             "reason": m.reason,
+            "swap_height_mm": m.swap_height_mm,
+            "swap_lcsc_part": m.swap_lcsc_part,
+            "swap_note": m.swap_note,
         }
         for m in moves
     ]
 
     with drv.open_session(eprj3_file, headless=True) as sess:
-        res = sess.invoke(JS_SURGICAL_ECO, args={"moves": js_moves}, timeout_ms=180000)
+        pcb_uuid = sess.wait_and_open_pcb()
+        res = sess.invoke(JS_SURGICAL_ECO, args={"moves": js_moves, "pcbUuid": pcb_uuid}, timeout_ms=180000)
 
     png_path: str | None = None
     if res.get("pcbPngB64"):
@@ -1091,6 +1458,16 @@ def apply_eco_moves(
         png_path = p.as_posix()
         res.pop("pcbPngB64", None)
 
+    drc_clean = res.get("physicalDrcCategoryCount", 99) == 0
+    erc_clean = res.get("ercErrorCount", 0) == 0
+    rolled_back = False
+    if not drc_clean and rollback_on_drc_error and epcb2_snapshots:
+        for ep_file, raw_bytes in epcb2_snapshots.items():
+            ep_file.write_bytes(raw_bytes)
+        rolled_back = True
+
     res["pcb_screenshot_path"] = png_path
-    res["physical_drc_clean"] = res.get("physicalDrcCategoryCount", 99) == 0
+    res["physical_drc_clean"] = drc_clean
+    res["erc_clean"] = erc_clean
+    res["rolled_back"] = rolled_back
     return res

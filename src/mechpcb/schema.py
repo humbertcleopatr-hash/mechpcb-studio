@@ -127,6 +127,8 @@ class EnclosureParams:
     usbc_port_wall_max_mm: float = 1.0
     outer_fillet_r_mm: float = 2.5
     bottom_chamfer_mm: float = 0.8
+    skylight_cutout_targets: list[str] = field(default_factory=list)
+    boss_dcut_keepout_targets: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -141,7 +143,7 @@ class MecadIR:
     mounting_holes: list[MountingHoleSpec] = field(default_factory=list)
     components: list[ComponentSpec] = field(default_factory=list)
     enclosure_params: EnclosureParams = field(default_factory=EnclosureParams)
-    schema_version: str = "mechpcb_ir/0.2"
+    schema_version: str = "mechpcb_ir/0.3"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -155,8 +157,12 @@ class MecadIR:
     @classmethod
     def load(cls, path: str | Path) -> MecadIR:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        ep_raw = dict(raw.get("enclosure_params", {}))
+        valid_ep_keys = set(EnclosureParams.__dataclass_fields__.keys())
+        ep_clean = {k: v for k, v in ep_raw.items() if k in valid_ep_keys}
+        valid_comp_keys = set(ComponentSpec.__dataclass_fields__.keys())
         return cls(
-            schema_version=raw.get("schema_version", "mechpcb_ir/0.2"),
+            schema_version=raw.get("schema_version", "mechpcb_ir/0.3"),
             project_name=raw["project_name"],
             project_dir=raw["project_dir"],
             eprj3_path=raw["eprj3_path"],
@@ -165,6 +171,9 @@ class MecadIR:
             board=BoardOutlineSpec(**raw["board"]),
             transform=Transform2DTo3D(**raw["transform"]),
             mounting_holes=[MountingHoleSpec(**h) for h in raw.get("mounting_holes", [])],
-            components=[ComponentSpec(**c) for c in raw.get("components", [])],
-            enclosure_params=EnclosureParams(**raw.get("enclosure_params", {})),
+            components=[
+                ComponentSpec(**{k: v for k, v in c.items() if k in valid_comp_keys})
+                for c in raw.get("components", [])
+            ],
+            enclosure_params=EnclosureParams(**ep_clean),
         )

@@ -9,9 +9,9 @@ description: >-
   backfilling 3D shells into JLCEDA Pro (`TPcbShell`), or exporting dual-platform production packs.
 ---
 
-# MechPCB Studio (`v0.2.0`) — ECAD-MCAD Zero-Interference Co-Design Skill
+# MechPCB Studio (`v0.3.0`) — ECAD-MCAD Zero-Interference Co-Design Skill
 
-Drive JLCEDA Pro (`lceda-pro` v4.1.70+ native CLI) and OpenCASCADE (`build123d`) in a deterministic closed loop so every `.eprj3` board ships with both a **0-DRC JLCPCB/SMT production package (`Gerber + BOM + CPL`)** and a **0.0000 mm³-interference 3D-printable/CNC enclosure (`STL + STEP` + native `.epcb2` 3D Shell preview)**.
+Drive JLCEDA Pro (`lceda-pro` v4.1.70+ native CLI, verified on `v4.1.126`) and OpenCASCADE (`build123d`) in a deterministic closed loop so every `.eprj3` board ships with both a **0-ERC/0-DRC JLCPCB/SMT production package (`Gerber + BOM + CPL`)** and a **0.0000 mm³-interference 3D-printable/CNC enclosure (`STL + STEP` + full native `.epcb2` 3D Shell primitives + Sanweihou 3D print mass/cost estimate)**.
 
 ## Iron Rules
 
@@ -26,7 +26,9 @@ Drive JLCEDA Pro (`lceda-pro` v4.1.70+ native CLI) and OpenCASCADE (`build123d`)
    - `TRAP_RECESSED_CONNECTOR` — push overly-inset USB-C/edge connector to `0.15 mm` edge inset + local reroute;
    - `TRAP_EDGE_STARVED_HOLE` — switch fastening to `hybrid`/`snap_fit` with conformal trimmed boss;
    - `TRAP_SEALED_THERMAL_HOTSPOT` — cut top convection louver grilles above `>= 500 mW` power ICs;
-   - Always re-verify JLCEDA Pro native physical `DRC == 0` and OpenCASCADE `total_interference_mm3 == 0.0`.
+   - `ceiling_height_interference` (under tight `--max-height`) — cut conformal top skylight (`--forbid-cutout` off) or swap tall unlocked component to LCSC in-stock low-profile SMD alternative (`--forbid-cutout` on, `--forbid-part-swap` off);
+   - **Transactional `.epcb2` Rollback & MCAD Fallback**: snapshot `.epcb2` prior to ECO; if dense traces prevent `pcb_Drc == 0`, atomically restore `.epcb2` and trim MCAD boss collar (`boss_dcut_keepout_targets`);
+   - Always re-verify JLCEDA Pro native `sch_Drc == 0` (ERC) + physical `pcb_Drc == 0` (DRC) and OpenCASCADE `total_interference_mm3 == 0.0`.
 4. **Physical Impossibility Mathematical Guard**: Before emitting CAD solids under `--max-height`, prove Z-stackup feasibility (`wall_bot + clear_bot + pcb_t + H_max + airgap + wall_top <= H_target`). When contradictory constraints (`--forbid-cutout --forbid-part-swap`) make the target physically impossible, **refuse to emit clipping fake CAD** and output `feasibility_check.json` + `MECHPCB_REPORT.md` with 3 quantified engineering trade-off plans.
 
 ## Standard CLI Workflow
@@ -67,3 +69,5 @@ Individual modular subcommands (`extract`, `generate-shell`, `check-collision`, 
 3. **Case 03 (`examples/case03_trap_diagnosis_and_guard`) — Abnormal Samples 1 & 2**:
    - `subcase_a_traps`: Multi-trap board (USB-C recessed `4.24 mm`, `MH1` edge-starved `2.54 mm`, `TP4056` `950 mW` unvented) → full diagnosis + auto-push `J1` to edge + hybrid snap-fit + thermal louvers → `0.0000 mm³` & `DRC = 0`.
    - `subcase_b_height_guard`: `6.50 mm` locked connector inside `6.00 mm` max closed shell → mathematical Z-stackup proof (`REJECTED_PHYSICAL_IMPOSSIBILITY`) + 3 quantified trade-off plans.
+4. **Real-World Open-Source Complex Hardware Showcase (`examples/oshwhub_real_world_showcase/`)**:
+   - `prompt-badge-4layer` (official 4-layer 295-component 32×8 LED matrix badge), `minekey-keypad` (4-layer 59-component 18° tilted mechanical keypad with 11 Kailh hot-swap cutouts + EC11 encoder), `focus-bar-timer` (25° tilted 61-component LED bar timer), and `buddy-esp32c3` (compact dual-sided ESP32-C3 gadget) — all verified at `0.0000 mm³` interference with full native `.epcb2` 3D shell synthesis (`TPcbShell` + `TPcbBoss` + `TPcbCrease` + `TPcbShellEntity`).

@@ -15,12 +15,15 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from typing import Any, Iterator
 
 DEFAULT_WIN_CANDIDATES = [
     "D:/LCEDA/Professional/lceda-pro.exe",
     "C:/Program Files/lceda-pro/lceda-pro.exe",
 ]
+
+_VERSION_CACHE: dict[str, str] = {}
 
 
 class LCEDAError(RuntimeError):
@@ -41,6 +44,58 @@ class SessionHandle:
             args=args,
             timeout_ms=timeout_ms,
         )
+
+    def wait_and_open_pcb(self, target_pcb_uuid: str | None = None, max_wait_sec: float = 65.0) -> str:
+        """Poll from Python (avoiding headless JS setTimeout throttling in v4.1.126+)
+        until project info / PCB UUID is loaded, then open the PCB document and return its UUID.
+        """
+        deadline = time.monotonic() + max_wait_sec
+        pcb_uuid: str | None = None
+        while time.monotonic() < deadline and not pcb_uuid:
+            time.sleep(0.7)
+            try:
+                info = self.invoke(
+                    r"""
+const want = (__CLI__.args && __CLI__.args.targetUuid) || null;
+let uuid = null;
+try {
+  const ps = await eda.dmt_Pcb.getAllPcbsInfo();
+  if (Array.isArray(ps) && ps.length) {
+    const hit = want ? ps.find((p) => p && p.uuid === want) : null;
+    uuid = (hit && hit.uuid) || (ps[0] && ps[0].uuid) || null;
+  }
+} catch (e) {}
+if (!uuid) {
+  try {
+    const cp = await eda.dmt_Project.getCurrentProjectInfo();
+    if (cp && Array.isArray(cp.data)) {
+      for (const b of cp.data) {
+        if (b && b.pcb && b.pcb.uuid) {
+          if (!want || b.pcb.uuid === want) { uuid = b.pcb.uuid; break; }
+          if (!uuid) uuid = b.pcb.uuid;
+        }
+      }
+    }
+  } catch (e) {}
+}
+return { pcbUuid: uuid };
+""",
+                    args={"targetUuid": target_pcb_uuid},
+                    timeout_ms=10000,
+                )
+                if isinstance(info, dict) and info.get("pcbUuid"):
+                    pcb_uuid = str(info["pcbUuid"])
+            except Exception:
+                continue
+        if not pcb_uuid:
+            raise LCEDAError(f"Timed out waiting for PCB UUID in session {self.session_id}")
+        self.invoke(
+            "await eda.dmt_EditorControl.openDocument(__CLI__.args.pcbUuid); return { ok: true };",
+            args={"pcbUuid": pcb_uuid},
+            timeout_ms=20000,
+        )
+        time.sleep(0.8)
+        return pcb_uuid
 
 
 class LCEDADriver:
@@ -112,14 +167,28 @@ class LCEDADriver:
         return payload
 
     def _probe_version(self) -> str:
-        help_text = self._run_raw(["--help"], timeout_sec=25.0)
-        m = re.search(r"(\d+\.\d+\.\d+(?:\.[0-9a-fA-F]+)?)", help_text)
-        if not m:
-            raise LCEDAError(f"Unable to parse client version from `--help`: {help_text[:200]}")
-        ver = m.group(1)
+        cached = _VERSION_CACHE.get(self.executable)
+        if cached:
+            return cached
+        ver = ""
+        try:
+            doc_val = self._run_json(["doctor"], timeout_sec=15.0).get("value") or {}
+            bv = str(doc_val.get("bridgeVersion") or "")
+            m_doc = re.search(r"(\d+\.\d+\.\d+(?:\.[0-9a-fA-F]+)?)", bv)
+            if m_doc:
+                ver = m_doc.group(1)
+        except Exception:
+            ver = ""
+        if not ver:
+            help_text = self._run_raw(["--help"], timeout_sec=40.0)
+            m = re.search(r"(\d+\.\d+\.\d+(?:\.[0-9a-fA-F]+)?)", help_text)
+            if not m:
+                raise LCEDAError(f"Unable to parse client version from `doctor`/`--help`: {help_text[:200]}")
+            ver = m.group(1)
         parts = [int(x) for x in ver.split(".")[:3]]
         if tuple(parts) < (4, 1, 70):
             raise LCEDAError(f"JLCEDA Pro v4.1.70+ required for official CLI, found {ver}")
+        _VERSION_CACHE[self.executable] = ver
         return ver
 
     def doctor(self) -> dict[str, Any]:
@@ -147,8 +216,21 @@ class LCEDADriver:
             raise LCEDAError(
                 f"Pure ASCII space-free path required for .eprj3 stability, got: {eprj3}"
             )
+        effective_headless = headless
+        if headless:
+            try:
+                alive_visible = any(
+                    s.get("status") == "alive" and not s.get("headless", True)
+                    for s in self.list_sessions()
+                )
+                if not alive_visible:
+                    # JLCEDA Pro v4.1.126+ throttles standalone offscreen renderers when no visible
+                    # window is active; auto-promote temporary CLI session so IPC runs at full speed.
+                    effective_headless = False
+            except Exception:
+                effective_headless = False
         resp = self._run_json(
-            ["open", "--path", eprj3, "--headless", "true" if headless else "false"],
+            ["open", "--path", eprj3, "--headless", "true" if effective_headless else "false"],
             timeout_sec=60.0,
         )["value"]
         session_id = resp["sessionId"]
@@ -156,7 +238,7 @@ class LCEDADriver:
             driver=self,
             session_id=session_id,
             path=eprj3,
-            headless=headless,
+            headless=effective_headless,
         )
         try:
             yield handle

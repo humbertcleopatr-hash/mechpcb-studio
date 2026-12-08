@@ -89,8 +89,28 @@ def check_physical_feasibility(ir: MecadIR) -> dict[str, Any]:
         },
     ]
 
-    # Unsatisfiable when target < min_dfm_closed_h and cutouts/swaps are locked out (or target < hard floor)
-    blocked = bool(ep.forbid_cutout and ep.forbid_part_swap) or (target_h < hard_floor_closed_h)
+    # Compute minimum floor if all unlocked replaceable top parts were swapped to low-profile alternatives
+    min_top_h_after_all_swaps = max(
+        (
+            (c.replaceable_low_profile_h_mm if (not c.locked and c.replaceable_low_profile_h_mm is not None) else c.height_mm)
+            for c in top_parts
+        ),
+        default=0.0,
+    )
+    hard_swap_floor_h = round(1.20 + 0.50 + pcb_t + min_top_h_after_all_swaps + 0.20 + 1.20, 3)
+    min_dfm_swap_h = round(ep.wall_mm + ep.bottom_clearance_mm + pcb_t + min_top_h_after_all_swaps + min_top_gap + ep.wall_mm, 3)
+    # Minimum structural shell height when top skylight cutouts are permitted
+    min_skylight_body_floor_h = round(ep.wall_mm + ep.bottom_clearance_mm + pcb_t + 2.80 + ep.wall_mm, 3)
+
+    if ep.forbid_cutout and ep.forbid_part_swap:
+        blocked = True
+    elif ep.forbid_cutout and not ep.forbid_part_swap:
+        blocked = (target_h < min_dfm_swap_h) and (target_h < hard_swap_floor_h or any(
+            c.locked and (ep.wall_mm + ep.bottom_clearance_mm + pcb_t + c.height_mm + min_top_gap + ep.wall_mm > target_h)
+            for c in top_parts
+        ))
+    else:
+        blocked = target_h < min(hard_floor_closed_h, min_skylight_body_floor_h)
     return {
         "feasible": not blocked,
         "status": "REJECTED_PHYSICAL_IMPOSSIBILITY" if blocked else "WARNING_TIGHT_STACKUP",
@@ -119,10 +139,16 @@ def diagnose_assembly_traps(ir: MecadIR) -> list[dict[str, Any]]:
     ep = ir.enclosure_params
     traps: list[dict[str, Any]] = []
 
-    # Trap Class 1: Recessed edge connector (e.g. USB-C inset too far from board edge)
+    # Trap Class 1: Recessed edge connector (`edge_inset_mm > 1.15 mm` exceeds thin-bezel overmould recess limit)
+    usbc_inset_limit = 1.15
     for comp in ir.components:
-        if comp.category == "usb_c" and comp.edge_inset_mm is not None and comp.edge_inset_mm > 0.65:
-            target_inset = 0.15
+        if (
+            comp.category == "usb_c"
+            and not comp.locked
+            and comp.edge_inset_mm is not None
+            and comp.edge_inset_mm > usbc_inset_limit
+        ):
+            target_inset = 0.25
             shift = round(comp.edge_inset_mm - target_inset, 3)
             dx, dy = 0.0, 0.0
             if comp.edge_facing == "left":
@@ -139,11 +165,11 @@ def diagnose_assembly_traps(ir: MecadIR) -> list[dict[str, Any]]:
                     "severity": "error",
                     "target": comp.designator,
                     "measured_mm": round(comp.edge_inset_mm, 3),
-                    "limit_mm": 0.65,
-                    "deficit_mm": round(comp.edge_inset_mm - 0.65, 3),
+                    "limit_mm": usbc_inset_limit,
+                    "deficit_mm": round(comp.edge_inset_mm - usbc_inset_limit, 3),
                     "summary": (
                         f"边缘接口 {comp.designator} 离 {comp.edge_facing} 板边内缩达 {comp.edge_inset_mm:.2f} mm "
-                        f"(允许上限 0.65 mm)，外部数据线插头胶壳将被外壳阻挡无法插到底。"
+                        f"(允许上限 {usbc_inset_limit:.2f} mm)，外部数据线插头胶壳将被外壳阻挡无法插到底。"
                     ),
                     "remediation": "eco_push_connector_to_edge",
                     "eco_move_mm": {"dx_mm": dx, "dy_mm": dy},
