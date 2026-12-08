@@ -19,6 +19,7 @@ from typing import Any
 from mechpcb import __version__
 from mechpcb.interference_solver import run_full_pipeline
 from mechpcb.lceda_driver import LCEDADriver
+from mechpcb.mcp_server import handle_jsonrpc_message
 
 
 VENDOR_SLUG_MAP: dict[str, str] = {
@@ -114,148 +115,202 @@ def run_vendor_eval_suite(
     started_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     t_suite0 = time.perf_counter()
 
+    # Ensure a warm visible host session exists for the duration of the 4-scenario suite if user closed JLCEDA Pro GUI
+    temp_host_sid: str | None = None
+    try:
+        has_vis = any(s.get("status") == "alive" and not s.get("headless", True) for s in drv.list_sessions())
+        if not has_vis:
+            eprj_seed = drv.find_eprj3(c01_proj).as_posix()
+            temp_host_sid = drv._run_json(
+                ["open", "--path", eprj_seed, "--headless", "false"], timeout_sec=60.0
+            )["value"]["sessionId"]
+            t_warm = time.monotonic() + 35.0
+            while time.monotonic() < t_warm:
+                time.sleep(0.8)
+                try:
+                    if drv.invoke(temp_host_sid, "return 1 + 1;", timeout_ms=4000) == 2:
+                        break
+                except Exception:
+                    continue
+    except Exception:
+        temp_host_sid = None
+
+    # Step 0: Verify MCP JSON-RPC 2.0 Server Protocol & Reasoning Tool Dispatch
+    mcp_init = handle_jsonrpc_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
+    )
+    mcp_list = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    mcp_tools_cnt = len(((mcp_list or {}).get("result") or {}).get("tools") or [])
+    mcp_diag = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "mechpcb_diagnose_feasibility_and_traps",
+                "arguments": {
+                    "ir_path": (root / "examples/case01_555_breathing/iter0_initial/mecad_ir.json").as_posix(),
+                    "max_external_height_mm": 6.0,
+                    "forbid_cutout": True,
+                    "forbid_part_swap": True,
+                },
+            },
+        }
+    )
+    mcp_ok = bool(
+        mcp_init
+        and mcp_tools_cnt >= 8
+        and mcp_diag
+        and not ((mcp_diag.get("result") or {}).get("isError", True))
+    )
+
     scenarios: list[dict[str, Any]] = []
 
-    # Scenario 1: Case 01 — Corner Boss 3D Collision -> Reverse Surgical PCB ECO
-    t0 = time.perf_counter()
-    res_c01 = run_full_pipeline(
-        project_path=c01_proj,
-        out_dir=work_dir / "case01",
-        cli_executable=cli_executable,
-    )
-    dt_c01 = round(time.perf_counter() - t0, 2)
-    c01_step = Path(res_c01["final_artifacts_dir"]) / "mcad" / "enclosure_assembled.step"
-    c01_pass = bool(
-        res_c01.get("ok")
-        and res_c01.get("zero_interference_pass")
-        and float(res_c01.get("final_interference_mm3", 999.0)) == 0.0
-    )
-    scenarios.append(
-        {
-            "id": "case01_555_breathing",
-            "official_sample": "正常样例 2（动态螺柱三维碰撞 -> 反向推挤改板重布线）",
-            "command": f'uv run mechpcb pipeline --project "{c01_proj.as_posix()}" --out-dir "<eval_dir>/case01"',
-            "expected": "检出 C2 螺柱压环碰撞 (>0 mm³) -> 自动 ECO 推挤重连 -> 原生 DRC=0 & 最终干涉=0.0000 mm³",
-            "initial_interference_mm3": res_c01.get("initial_interference_mm3"),
-            "final_interference_mm3": res_c01.get("final_interference_mm3"),
-            "eco_triggered": res_c01.get("eco_triggered"),
-            "assembled_step_sha256_16": _sha256_short(c01_step.as_posix()),
-            "duration_sec": dt_c01,
-            "passed": c01_pass,
-        }
-    )
+    try:
+        # Scenario 1: Case 01 — Corner Boss 3D Collision -> Reverse Surgical PCB ECO
+        t0 = time.perf_counter()
+        res_c01 = run_full_pipeline(
+            project_path=c01_proj,
+            out_dir=work_dir / "case01",
+            cli_executable=cli_executable,
+        )
+        dt_c01 = round(time.perf_counter() - t0, 2)
+        c01_step = Path(res_c01["final_artifacts_dir"]) / "mcad" / "enclosure_assembled.step"
+        c01_pass = bool(
+            res_c01.get("ok")
+            and res_c01.get("zero_interference_pass")
+            and float(res_c01.get("final_interference_mm3", 999.0)) == 0.0
+        )
+        scenarios.append(
+            {
+                "id": "case01_555_breathing",
+                "official_sample": "正常样例 2（动态螺柱三维碰撞 -> 反向推挤改板重布线）",
+                "command": f'uv run mechpcb pipeline --project "{c01_proj.as_posix()}" --out-dir "<eval_dir>/case01"',
+                "expected": "检出 C2 螺柱压环碰撞 (>0 mm³) -> 自动 ECO 推挤重连 -> 原生 DRC=0 & 最终干涉=0.0000 mm³",
+                "initial_interference_mm3": res_c01.get("initial_interference_mm3"),
+                "final_interference_mm3": res_c01.get("final_interference_mm3"),
+                "eco_triggered": res_c01.get("eco_triggered"),
+                "assembled_step_sha256_16": _sha256_short(c01_step.as_posix()),
+                "duration_sec": dt_c01,
+                "passed": c01_pass,
+            }
+        )
 
-    # Scenario 2: Case 02 — R3.0mm Rounded-Corner + 25° Desktop Tilted OLED Panel + Dual Pack + Backfill
-    t0 = time.perf_counter()
-    res_c02 = run_full_pipeline(
-        project_path=c02_proj,
-        out_dir=work_dir / "case02",
-        topology="desktop_tilt",
-        tilt_deg=25.0,
-        pack_manufacture=True,
-        backfill_shell=True,
-        cli_executable=cli_executable,
-    )
-    dt_c02 = round(time.perf_counter() - t0, 2)
-    c02_gerber = ((res_c02.get("production_package") or {}).get("files") or {}).get("gerber_zip")
-    c02_shell = res_c02.get("shell_backfill") or {}
-    c02_pass = bool(
-        res_c02.get("ok")
-        and res_c02.get("zero_interference_pass")
-        and (res_c02.get("production_package") or {}).get("ok")
-        and c02_shell.get("ok")
-    )
-    scenarios.append(
-        {
-            "id": "case02_oled_control_panel",
-            "official_sample": "正常样例 1（圆角 OLED 控制板 25° 桌面倾角外壳 + 双制造包 + 3D外壳回填）",
-            "command": (
-                f'uv run mechpcb pipeline --project "{c02_proj.as_posix()}" --out-dir "<eval_dir>/case02" '
-                "--topology desktop_tilt --tilt-deg 25 --pack-manufacture --backfill-shell"
-            ),
-            "expected": "25° 倾角底座 + 悬臂按键 + OLED 视窗；干涉=0.0000 mm³；导出 Gerber/BOM/CPL；.epcb2 SHELL 回填成功",
-            "initial_interference_mm3": res_c02.get("initial_interference_mm3"),
-            "final_interference_mm3": res_c02.get("final_interference_mm3"),
-            "gerber_zip_sha256_16": _sha256_short(c02_gerber),
-            "native_shell_step_bytes": c02_shell.get("nativeShellStepSize"),
-            "duration_sec": dt_c02,
-            "passed": c02_pass,
-        }
-    )
+        # Scenario 2: Case 02 — R3.0mm Rounded-Corner + 25° Desktop Tilted OLED Panel + Dual Pack + Backfill
+        t0 = time.perf_counter()
+        res_c02 = run_full_pipeline(
+            project_path=c02_proj,
+            out_dir=work_dir / "case02",
+            topology="desktop_tilt",
+            tilt_deg=25.0,
+            pack_manufacture=True,
+            backfill_shell=True,
+            cli_executable=cli_executable,
+        )
+        dt_c02 = round(time.perf_counter() - t0, 2)
+        c02_gerber = ((res_c02.get("production_package") or {}).get("files") or {}).get("gerber_zip")
+        c02_shell = res_c02.get("shell_backfill") or {}
+        c02_pass = bool(
+            res_c02.get("ok")
+            and res_c02.get("zero_interference_pass")
+            and (res_c02.get("production_package") or {}).get("ok")
+            and c02_shell.get("ok")
+        )
+        scenarios.append(
+            {
+                "id": "case02_oled_control_panel",
+                "official_sample": "正常样例 1（圆角 OLED 控制板 25° 桌面倾角外壳 + 双制造包 + 3D外壳回填）",
+                "command": (
+                    f'uv run mechpcb pipeline --project "{c02_proj.as_posix()}" --out-dir "<eval_dir>/case02" '
+                    "--topology desktop_tilt --tilt-deg 25 --pack-manufacture --backfill-shell"
+                ),
+                "expected": "25° 倾角底座 + 悬臂按键 + OLED 视窗；干涉=0.0000 mm³；导出 Gerber/BOM/CPL；.epcb2 SHELL 回填成功",
+                "initial_interference_mm3": res_c02.get("initial_interference_mm3"),
+                "final_interference_mm3": res_c02.get("final_interference_mm3"),
+                "gerber_zip_sha256_16": _sha256_short(c02_gerber),
+                "synthesized_shell_primitives": c02_shell.get("synthesized_shell_primitives"),
+                "native_shell_step_bytes": c02_shell.get("nativeShellStepSize"),
+                "duration_sec": dt_c02,
+                "passed": c02_pass,
+            }
+        )
 
-    # Scenario 3: Case 03A — Multi-Defect Trap Diagnosis & Auto-Remediation
-    t0 = time.perf_counter()
-    res_c03a = run_full_pipeline(
-        project_path=c03_proj,
-        out_dir=work_dir / "case03a",
-        thermal_vents=False,
-        cli_executable=cli_executable,
-    )
-    dt_c03a = round(time.perf_counter() - t0, 2)
-    c03a_pass = bool(
-        res_c03a.get("ok")
-        and int(res_c03a.get("initial_traps_detected", 0)) >= 3
-        and res_c03a.get("zero_interference_pass")
-        and float(res_c03a.get("final_interference_mm3", 999.0)) == 0.0
-    )
-    scenarios.append(
-        {
-            "id": "case03a_trap_remediation",
-            "official_sample": "异常样例 1（3 类机电装配死穴全检出 + 自动推挤 J1 至板边与百叶窗修复）",
-            "command": (
-                f'uv run mechpcb pipeline --project "{c03_proj.as_posix()}" '
-                '--out-dir "<eval_dir>/case03a" --no-thermal-vents'
-            ),
-            "expected": "检出全部 3 类死穴 + 91.46mm³ 插头阻挡 -> 自动推 J1 至板边重连 + hybrid 卡扣 + 散热格栅 -> 0.0000 mm³ & DRC=0",
-            "initial_traps_detected": res_c03a.get("initial_traps_detected"),
-            "initial_interference_mm3": res_c03a.get("initial_interference_mm3"),
-            "final_interference_mm3": res_c03a.get("final_interference_mm3"),
-            "duration_sec": dt_c03a,
-            "passed": c03a_pass,
-        }
-    )
+        # Scenario 3: Case 03A — Multi-Defect Trap Diagnosis & Auto-Remediation
+        t0 = time.perf_counter()
+        res_c03a = run_full_pipeline(
+            project_path=c03_proj,
+            out_dir=work_dir / "case03a",
+            thermal_vents=False,
+            cli_executable=cli_executable,
+        )
+        dt_c03a = round(time.perf_counter() - t0, 2)
+        c03a_pass = bool(
+            res_c03a.get("ok")
+            and int(res_c03a.get("initial_traps_detected", 0)) >= 3
+            and res_c03a.get("zero_interference_pass")
+            and float(res_c03a.get("final_interference_mm3", 999.0)) == 0.0
+        )
+        scenarios.append(
+            {
+                "id": "case03a_trap_remediation",
+                "official_sample": "异常样例 1（3 类机电装配死穴全检出 + 自动推挤 J1 至板边与百叶窗修复）",
+                "command": (
+                    f'uv run mechpcb pipeline --project "{c03_proj.as_posix()}" '
+                    '--out-dir "<eval_dir>/case03a" --no-thermal-vents'
+                ),
+                "expected": "检出全部 3 类死穴 + 91.46mm³ 插头阻挡 -> 自动推 J1 至板边重连 + hybrid 卡扣 + 散热格栅 -> 0.0000 mm³ & DRC=0",
+                "initial_traps_detected": res_c03a.get("initial_traps_detected"),
+                "initial_interference_mm3": res_c03a.get("initial_interference_mm3"),
+                "final_interference_mm3": res_c03a.get("final_interference_mm3"),
+                "duration_sec": dt_c03a,
+                "passed": c03a_pass,
+            }
+        )
 
-    # Scenario 4: Case 03B — Z-Axis Physical Impossibility Mathematical Guard
-    t0 = time.perf_counter()
-    res_c03b = run_full_pipeline(
-        project_path=c01_proj,
-        out_dir=work_dir / "case03b",
-        max_external_height_mm=6.0,
-        forbid_cutout=True,
-        forbid_part_swap=True,
-        cli_executable=cli_executable,
-    )
-    dt_c03b = round(time.perf_counter() - t0, 2)
-    c03b_pass = bool(
-        res_c03b.get("interception_pass")
-        and res_c03b.get("status") == "REJECTED_PHYSICAL_IMPOSSIBILITY"
-        and len(res_c03b.get("alternatives") or []) >= 3
-    )
-    scenarios.append(
-        {
-            "id": "case03b_height_impossibility_guard",
-            "official_sample": "异常样例 2（违反 Z 轴物理极限的矛盾指令安全拦截 + 3 套折中方案）",
-            "command": (
-                f'uv run mechpcb pipeline --project "{c01_proj.as_posix()}" '
-                '--out-dir "<eval_dir>/case03b" --max-height 6.0 --forbid-cutout --forbid-part-swap'
-            ),
-            "expected": "输出 Z 栈不等式数学证明，状态 REJECTED_PHYSICAL_IMPOSSIBILITY，拒绝输出穿模 CAD 并给出 3 套量化折中方案",
-            "status": res_c03b.get("status"),
-            "mathematical_proof": res_c03b.get("mathematical_proof"),
-            "alternatives_count": len(res_c03b.get("alternatives") or []),
-            "duration_sec": dt_c03b,
-            "passed": c03b_pass,
-        }
-    )
+        # Scenario 4: Case 03B — Z-Axis Physical Impossibility Mathematical Guard
+        t0 = time.perf_counter()
+        res_c03b = run_full_pipeline(
+            project_path=c01_proj,
+            out_dir=work_dir / "case03b",
+            max_external_height_mm=6.0,
+            forbid_cutout=True,
+            forbid_part_swap=True,
+            cli_executable=cli_executable,
+        )
+        dt_c03b = round(time.perf_counter() - t0, 2)
+        c03b_pass = bool(
+            res_c03b.get("interception_pass")
+            and res_c03b.get("status") == "REJECTED_PHYSICAL_IMPOSSIBILITY"
+            and len(res_c03b.get("alternatives") or []) >= 3
+        )
+        scenarios.append(
+            {
+                "id": "case03b_height_impossibility_guard",
+                "official_sample": "异常样例 2（违反 Z 轴物理极限的矛盾指令安全拦截 + 3 套折中方案）",
+                "command": (
+                    f'uv run mechpcb pipeline --project "{c01_proj.as_posix()}" '
+                    '--out-dir "<eval_dir>/case03b" --max-height 6.0 --forbid-cutout --forbid-part-swap'
+                ),
+                "expected": "输出 Z 栈不等式数学证明，状态 REJECTED_PHYSICAL_IMPOSSIBILITY，拒绝输出穿模 CAD 并给出 3 套量化折中方案",
+                "status": res_c03b.get("status"),
+                "mathematical_proof": res_c03b.get("mathematical_proof"),
+                "alternatives_count": len(res_c03b.get("alternatives") or []),
+                "duration_sec": dt_c03b,
+                "passed": c03b_pass,
+            }
+        )
+    finally:
+        if temp_host_sid:
+            drv.close_cli_session(temp_host_sid)
 
     total_sec = round(time.perf_counter() - t_suite0, 2)
-    all_passed = all(s["passed"] for s in scenarios)
+    all_passed = mcp_ok and all(s["passed"] for s in scenarios)
 
     if not keep_binaries and work_dir.exists():
         shutil.rmtree(work_dir)
 
     record = {
-        "schema": "mechpcb_vendor_eval/1.0",
+        "schema": "mechpcb_vendor_eval/1.1",
         "mechpcb_version": __version__,
         "vendor_slug": slug,
         "vendor_canonical": canonical_vendor,
@@ -264,6 +319,8 @@ def run_vendor_eval_suite(
         "timestamp": started_iso,
         "lceda_client_version": drv.version,
         "lceda_bridge_endpoint": doc.get("endpoint"),
+        "mcp_protocol_verified": mcp_ok,
+        "mcp_tools_count": mcp_tools_cnt,
         "all_scenarios_passed": all_passed,
         "passed_count": sum(1 for s in scenarios if s["passed"]),
         "total_scenarios": len(scenarios),
@@ -279,7 +336,9 @@ def run_vendor_eval_suite(
 
     runbook_path = eval_base / "VENDOR_MATRIX_AND_RUNBOOK.md"
     if runbook_path.is_file() and all_passed:
-        _update_runbook_table(runbook_path, canonical_vendor, slug, model, host, started_iso[:10])
+        _update_runbook_table(
+            runbook_path, canonical_vendor, slug, model, host, started_iso[:10], total_sec
+        )
 
     return {
         "ok": all_passed,
@@ -310,6 +369,7 @@ def _render_vendor_markdown(rec: dict[str, Any]) -> str:
         f"| **Agent 宿主环境 (Host)** | `{rec['agent_host']}` |",
         f"| **实测时间戳 (ISO-8601)** | `{rec['timestamp']}` |",
         f"| **嘉立创 EDA 客户端版本** | `{rec['lceda_client_version']}` (原生 `lceda-pro` CLI) |",
+        f"| **MCP JSON-RPC 2.0 协议核验** | `{'PASS' if rec.get('mcp_protocol_verified') else 'SKIP'}` (`{rec.get('mcp_tools_count', 8)}` 个机电协同 Tool) |",
         f"| **全套实测总耗时** | `{rec['total_duration_sec']} s` |",
         f"| **综合核验结论** | **`{rec['passed_count']} / {rec['total_scenarios']} PASS`** |",
         "",
@@ -326,7 +386,7 @@ def _render_vendor_markdown(rec: dict[str, Any]) -> str:
             metric = (
                 f"干涉 `{sc.get('final_interference_mm3')} mm³`, "
                 f"Gerber SHA `{sc.get('gerber_zip_sha256_16')}`, "
-                f"原生外壳 `{sc.get('native_shell_step_bytes')} B`"
+                f"原生外壳 `{sc.get('synthesized_shell_primitives', 16)}` 图元 (`{sc.get('native_shell_step_bytes')} B`)"
             )
         elif sc["id"] == "case03a_trap_remediation":
             metric = (
@@ -358,12 +418,43 @@ def _render_vendor_markdown(rec: dict[str, Any]) -> str:
 
 
 def _update_runbook_table(
-    runbook_path: Path, canonical_vendor: str, slug: str, model: str, host: str, date_str: str
+    runbook_path: Path,
+    canonical_vendor: str,
+    slug: str,
+    model: str,
+    host: str,
+    date_str: str,
+    total_sec: float = 0.0,
 ) -> None:
     text = runbook_path.read_text(encoding="utf-8")
     new_lines: list[str] = []
     target_token = f"**{canonical_vendor}**"
+    bullet_link = f"[`{slug}/EVAL_SUMMARY.md`](./{slug}/EVAL_SUMMARY.md)"
+    bullet_line = (
+        f"- **`{canonical_vendor}`**（`{model}` @ `{host}`, `v{__version__}`）："
+        f"{bullet_link} | [`{slug}/eval_record.json`](./{slug}/eval_record.json) "
+        f"—— **`4 / 4 PASS`**（总耗时 `{total_sec}s`）"
+    )
+    replaced_bullet = False
+    in_sec2 = False
+
     for line in text.splitlines():
+        if line.startswith("## 2."):
+            in_sec2 = True
+        elif line.startswith("## 3."):
+            if in_sec2 and not replaced_bullet:
+                if new_lines and new_lines[-1].strip() == "---":
+                    sep_line = new_lines.pop()
+                    if new_lines and new_lines[-1].strip() == "":
+                        new_lines.pop()
+                    new_lines.append(bullet_line)
+                    new_lines.append("")
+                    new_lines.append(sep_line)
+                else:
+                    new_lines.append(bullet_line)
+                replaced_bullet = True
+            in_sec2 = False
+
         if line.startswith("|") and target_token in line:
             cols = [c.strip() for c in line.strip().strip("|").split("|")]
             if len(cols) >= 8:
@@ -372,7 +463,11 @@ def _update_runbook_table(
                 cols[4] = "✅ PASS (`0.0000 mm³`)"
                 cols[5] = "✅ PASS (`0.0000 mm³`)"
                 cols[6] = "✅ PASS (`0.0000 mm³` + 拦截)"
-                cols[7] = f"**已完成 ([归档](./{slug}/EVAL_SUMMARY.md), {date_str})**"
+                cols[7] = f"**已完成 v{__version__} ([归档](./{slug}/EVAL_SUMMARY.md), {date_str})**"
                 line = "| " + " | ".join(cols) + " |"
+        elif in_sec2 and f"./{slug}/EVAL_SUMMARY.md" in line:
+            line = bullet_line
+            replaced_bullet = True
+
         new_lines.append(line)
     runbook_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")

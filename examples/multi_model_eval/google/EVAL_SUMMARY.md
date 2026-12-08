@@ -1,6 +1,6 @@
 # 大模型横向兼容性实测归档 —— `Google` (✅ ALL 4 SCENARIOS PASSED)
 
-> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **作品版本**：`MechPCB Studio v0.2.0`
+> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **作品版本**：`MechPCB Studio v0.3.0`
 
 ## 1. 测试环境与模型版本元数据
 
@@ -9,19 +9,20 @@
 | **大模型厂商 (Vendor)** | `Google` |
 | **模型名称及版本 (Model)** | `Gemini (Google AI Ultra)` |
 | **Agent 宿主环境 (Host)** | `Google Antigravity` |
-| **实测时间戳 (ISO-8601)** | `2026-12-06T08:57:10+08:00` |
-| **嘉立创 EDA 客户端版本** | `4.1.105.0339a6cd` (原生 `lceda-pro` CLI) |
-| **全套实测总耗时** | `215.34 s` |
+| **实测时间戳 (ISO-8601)** | `2026-12-08T11:47:36+08:00` |
+| **嘉立创 EDA 客户端版本** | `4.1.126.e878aa07` (原生 `lceda-pro` CLI) |
+| **MCP JSON-RPC 2.0 协议核验** | `PASS` (`8` 个机电协同 Tool) |
+| **全套实测总耗时** | `243.18 s` |
 | **综合核验结论** | **`4 / 4 PASS`** |
 
 ## 2. 四大官方验收样例逐项运行记录
 
 | 场景 ID | 对应立项验收样例 | 核心实测结果 | 耗时 | 判定 |
 | :--- | :--- | :--- | :---: | :---: |
-| `case01_555_breathing` | 正常样例 2（动态螺柱三维碰撞 -> 反向推挤改板重布线） | `0.77551 -> 0.0 mm³`, STEP SHA `937f781bebca423c` | `79.64s` | ✅ PASS |
-| `case02_oled_control_panel` | 正常样例 1（圆角 OLED 控制板 25° 桌面倾角外壳 + 双制造包 + 3D外壳回填） | 干涉 `0.0 mm³`, Gerber SHA `d93e5b575e87c4b9`, 原生外壳 `345215 B` | `62.38s` | ✅ PASS |
-| `case03a_trap_remediation` | 异常样例 1（3 类机电装配死穴全检出 + 自动推挤 J1 至板边与百叶窗修复） | 检出 `3` 死穴, `91.46081 -> 0.0 mm³` | `59.21s` | ✅ PASS |
-| `case03b_height_impossibility_guard` | 异常样例 2（违反 Z 轴物理极限的矛盾指令安全拦截 + 3 套折中方案） | `REJECTED_PHYSICAL_IMPOSSIBILITY` + `3` 套折中方案 | `14.09s` | ✅ PASS |
+| `case01_555_breathing` | 正常样例 2（动态螺柱三维碰撞 -> 反向推挤改板重布线） | `0.77551 -> 0.0 mm³`, STEP SHA `51085c33cd5d569b` | `80.73s` | ✅ PASS |
+| `case02_oled_control_panel` | 正常样例 1（圆角 OLED 控制板 25° 桌面倾角外壳 + 双制造包 + 3D外壳回填） | 干涉 `0.0 mm³`, Gerber SHA `252d1e3f6b2591db`, 原生外壳 `16` 图元 (`653039 B`) | `67.42s` | ✅ PASS |
+| `case03a_trap_remediation` | 异常样例 1（3 类机电装配死穴全检出 + 自动推挤 J1 至板边与百叶窗修复） | 检出 `3` 死穴, `88.7728 -> 0.0 mm³` | `68.45s` | ✅ PASS |
+| `case03b_height_impossibility_guard` | 异常样例 2（违反 Z 轴物理极限的矛盾指令安全拦截 + 3 套折中方案） | `REJECTED_PHYSICAL_IMPOSSIBILITY` + `3` 套折中方案 | `19.55s` | ✅ PASS |
 
 ## 3. 可复现运行命令与预期对照
 

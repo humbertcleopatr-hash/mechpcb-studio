@@ -217,6 +217,7 @@ class LCEDADriver:
                 f"Pure ASCII space-free path required for .eprj3 stability, got: {eprj3}"
             )
         effective_headless = headless
+        cold_promoted = False
         if headless:
             try:
                 alive_visible = any(
@@ -227,13 +228,24 @@ class LCEDADriver:
                     # JLCEDA Pro v4.1.126+ throttles standalone offscreen renderers when no visible
                     # window is active; auto-promote temporary CLI session so IPC runs at full speed.
                     effective_headless = False
+                    cold_promoted = True
             except Exception:
                 effective_headless = False
+                cold_promoted = True
         resp = self._run_json(
             ["open", "--path", eprj3, "--headless", "true" if effective_headless else "false"],
             timeout_sec=60.0,
         )["value"]
         session_id = resp["sessionId"]
+        if cold_promoted or not effective_headless:
+            t_warm = time.monotonic() + 30.0
+            while time.monotonic() < t_warm:
+                time.sleep(0.8)
+                try:
+                    if self.invoke(session_id, "return 1 + 1;", timeout_ms=4000) == 2:
+                        break
+                except Exception:
+                    continue
         handle = SessionHandle(
             driver=self,
             session_id=session_id,

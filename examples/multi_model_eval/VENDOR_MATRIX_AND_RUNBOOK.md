@@ -9,7 +9,7 @@
 
 | 序号 | 登记厂商名称 (Official Vendor) | 推荐实测模型版本 | 本机可用宿主环境 | Case 01 (ECO 避让) | Case 02 (25°倾角整机) | Case 03 (死穴+限高拦截) | 当前状态 |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **1** | **Google** | `Gemini (Google AI Ultra)` | **Google Antigravity** | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³` + 拦截) | **已完成 ([归档](./google/EVAL_SUMMARY.md), 2026-12-06)** |
+| **1** | **Google** | `Gemini (Google AI Ultra)` | **Google Antigravity** | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³` + 拦截) | **已完成 v0.3.0 ([归档](./google/EVAL_SUMMARY.md), 2026-12-08)** |
 | **2** | **Anthropic** | `Claude Opus / Sonnet` | Claude Code / Cursor Ultra | ⏳ 待跑 | ⏳ 待跑 | ⏳ 待跑 | M4 待执行 |
 | **3** | **OpenAI** | `gpt-6.2-astra` | **OpenAI Codex CLI (v0.167.0)** | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³`) | ✅ PASS (`0.0000 mm³` + 拦截) | **已完成 ([归档](./openai/EVAL_SUMMARY.md), 2026-12-06)** |
 | **4** | **xAI** | `Grok 4.7` | **Cursor Ultra** | ⏳ 待跑 | ⏳ 待跑 | ⏳ 待跑 | M4 待执行 |
@@ -24,7 +24,7 @@
 
 ## 2. 已归档厂商实测报告索引（含时间戳、命令与产物 SHA-256 摘要）
 
-- **厂商 #1 `Google`**（`Gemini (Google AI Ultra)` @ `Google Antigravity`）：[`google/EVAL_SUMMARY.md`](./google/EVAL_SUMMARY.md) | [`google/eval_record.json`](./google/eval_record.json) —— **`4 / 4 PASS`**（总耗时 `215.34s`）
+- **`Google`**（`Gemini (Google AI Ultra)` @ `Google Antigravity`, `v0.3.0`）：[`google/EVAL_SUMMARY.md`](./google/EVAL_SUMMARY.md) | [`google/eval_record.json`](./google/eval_record.json) —— **`4 / 4 PASS`**（总耗时 `243.18s`）
 - **厂商 #2 `OpenAI`**（`gpt-6.2-astra` @ `OpenAI Codex CLI v0.167.0`）：[`openai/EVAL_SUMMARY.md`](./openai/EVAL_SUMMARY.md) | [`openai/eval_record.json`](./openai/eval_record.json) —— **`4 / 4 PASS`**（总耗时 `229.34s`）
 
 ---
