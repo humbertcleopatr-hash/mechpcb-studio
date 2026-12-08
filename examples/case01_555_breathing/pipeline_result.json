@@ -17,18 +17,19 @@
       "cpl_csv": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/production_jlcpcb/CPL_PickAndPlace_mm.csv"
     },
     "sizes": {
-      "gerber_zip_bytes": 33663,
+      "gerber_zip_bytes": 33681,
       "bom_xlsx_bytes": 7237,
-      "cpl_xlsx_bytes": 8667
+      "cpl_xlsx_bytes": 8669
     }
   },
   "shell_backfill": {
     "ok": true,
-    "shell_record_id": "d7cc12800044f7cd",
+    "shell_record_id": "e44955d5ee8a19ba",
+    "synthesized_shell_primitives": 17,
     "epcb2_path": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/iter1_eco_resolved/breathing-led-555/pcb/PCB1.epcb2",
     "project_3d_shell_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/iter1_eco_resolved/breathing-led-555/3d_shell",
     "registered3DModelUuids": [],
-    "nativeShellStepSize": 278237
+    "nativeShellStepSize": 658325
   },
   "final_artifacts_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/iter1_eco_resolved",
   "report_markdown": "D:/jlc-contest/03-mechpcb-studio/examples/case01_555_breathing/MECHPCB_REPORT.md"

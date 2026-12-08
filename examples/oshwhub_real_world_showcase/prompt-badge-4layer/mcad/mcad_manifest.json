@@ -1,0 +1,40 @@
+{
+  "bottom_step": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_bottom.step",
+  "top_step": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_top.step",
+  "assembled_step": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_assembled.step",
+  "bottom_print_stl": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_bottom_print.stl",
+  "top_print_stl": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_top_print.stl",
+  "parametric_script": "examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_parametric.py",
+  "bottom_volume_mm3": 14772.948,
+  "top_volume_mm3": 10329.763,
+  "bottom_valid": true,
+  "top_valid": true,
+  "sanweihou_estimate": {
+    "total_volume_cm3": 25.1,
+    "sla_9600_resin_mass_g": 29.62,
+    "sls_pa12_nylon_mass_g": 25.35,
+    "fdm_pla_mass_g": 31.13,
+    "estimated_sla_cost_cny": 17.77,
+    "estimated_nylon_cost_cny": 27.89
+  },
+  "stackup": {
+    "topology": "standard",
+    "tilt_deg": 0.0,
+    "fastening_effective": "snap_fit",
+    "cantilever_buttons": true,
+    "thermal_vent_slots": 0,
+    "skylight_cutouts": 0,
+    "boss_dcut_reliefs": 0,
+    "outer_width_mm": 101.095,
+    "outer_length_mm": 54.105,
+    "outer_height_mm": 16.544,
+    "ext_z0_mm": -4.75,
+    "bot_floor_z_mm": -2.75,
+    "pcb_z0_mm": 0.0,
+    "pcb_z1_mm": 1.694,
+    "split_z_mm": 3.294,
+    "top_ceil_z_mm": 9.794,
+    "ext_z1_mm": 11.794,
+    "max_component_z_mm": 8.194
+  }
+}

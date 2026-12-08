@@ -1,0 +1,32 @@
+{
+  "zero_interference_pass": true,
+  "total_interference_mm3": 0.0,
+  "shell_to_shell_interference_mm3": 0.0,
+  "pcb_substrate_interference_mm3": 0.0,
+  "components_interference_mm3": 0.0,
+  "plug_corridor_interference_mm3": 0.0,
+  "plug_corridor_blocked": false,
+  "colliding_components": [],
+  "plug_corridor_checks": [],
+  "assembly_traps": [],
+  "stackup": {
+    "topology": "standard",
+    "tilt_deg": 0.0,
+    "fastening_effective": "snap_fit",
+    "cantilever_buttons": true,
+    "thermal_vent_slots": 4,
+    "skylight_cutouts": 0,
+    "boss_dcut_reliefs": 0,
+    "outer_width_mm": 47.564,
+    "outer_length_mm": 34.289,
+    "outer_height_mm": 16.45,
+    "ext_z0_mm": -4.75,
+    "bot_floor_z_mm": -2.75,
+    "pcb_z0_mm": 0.0,
+    "pcb_z1_mm": 1.6,
+    "split_z_mm": 3.2,
+    "top_ceil_z_mm": 9.7,
+    "ext_z1_mm": 11.7,
+    "max_component_z_mm": 8.1
+  }
+}

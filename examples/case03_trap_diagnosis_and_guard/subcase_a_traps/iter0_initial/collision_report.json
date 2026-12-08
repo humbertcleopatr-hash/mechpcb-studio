@@ -1,19 +1,19 @@
 {
   "zero_interference_pass": false,
-  "total_interference_mm3": 91.46081,
+  "total_interference_mm3": 88.7728,
   "shell_to_shell_interference_mm3": 0.0,
   "pcb_substrate_interference_mm3": 0.0,
   "components_interference_mm3": 0.0,
-  "plug_corridor_interference_mm3": 91.46081,
+  "plug_corridor_interference_mm3": 88.7728,
   "plug_corridor_blocked": true,
   "colliding_components": [],
   "plug_corridor_checks": [
     {
       "connector": "J1",
-      "top_shell_block_mm3": 16.73026,
-      "bottom_shell_block_mm3": 24.88074,
+      "top_shell_block_mm3": 16.64958,
+      "bottom_shell_block_mm3": 22.27341,
       "pcb_block_mm3": 49.84981,
-      "blocked_volume_mm3": 91.46081,
+      "blocked_volume_mm3": 88.7728,
       "pluggable": false
     }
   ],
@@ -23,12 +23,12 @@
       "severity": "error",
       "target": "J1",
       "measured_mm": 4.204,
-      "limit_mm": 0.65,
-      "deficit_mm": 3.554,
-      "summary": "边缘接口 J1 离 left 板边内缩达 4.20 mm (允许上限 0.65 mm)，外部数据线插头胶壳将被外壳阻挡无法插到底。",
+      "limit_mm": 1.15,
+      "deficit_mm": 3.054,
+      "summary": "边缘接口 J1 离 left 板边内缩达 4.20 mm (允许上限 1.15 mm)，外部数据线插头胶壳将被外壳阻挡无法插到底。",
       "remediation": "eco_push_connector_to_edge",
       "eco_move_mm": {
-        "dx_mm": -4.054,
+        "dx_mm": -3.954,
         "dy_mm": 0.0
       }
     },
@@ -58,6 +58,8 @@
     "fastening_effective": "screw_boss",
     "cantilever_buttons": true,
     "thermal_vent_slots": 0,
+    "skylight_cutouts": 0,
+    "boss_dcut_reliefs": 0,
     "outer_width_mm": 59.947,
     "outer_length_mm": 40.135,
     "outer_height_mm": 16.1,

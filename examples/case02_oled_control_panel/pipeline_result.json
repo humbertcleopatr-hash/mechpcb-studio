@@ -18,17 +18,18 @@
     },
     "sizes": {
       "gerber_zip_bytes": 33538,
-      "bom_xlsx_bytes": 7186,
-      "cpl_xlsx_bytes": 8344
+      "bom_xlsx_bytes": 7185,
+      "cpl_xlsx_bytes": 8343
     }
   },
   "shell_backfill": {
     "ok": true,
-    "shell_record_id": "713b4b5e07030243",
+    "shell_record_id": "bc81cae3ad5a26cf",
+    "synthesized_shell_primitives": 16,
     "epcb2_path": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/eprj3_with_3d_shell/oled-control-panel/pcb/PCB1.epcb2",
     "project_3d_shell_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/eprj3_with_3d_shell/oled-control-panel/3d_shell",
     "registered3DModelUuids": [],
-    "nativeShellStepSize": 345215
+    "nativeShellStepSize": 653039
   },
   "final_artifacts_dir": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/iter0_initial",
   "report_markdown": "D:/jlc-contest/03-mechpcb-studio/examples/case02_oled_control_panel/MECHPCB_REPORT.md"

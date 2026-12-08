@@ -1,6 +1,6 @@
 # MechPCB Studio 物理极限冲突安全拦截报告 —— `breathing-led-555`
 
-> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.2.0` | **判定**：`REJECTED_PHYSICAL_IMPOSSIBILITY`
+> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.3.0` | **判定**：`REJECTED_PHYSICAL_IMPOSSIBILITY`
 
 ## 1. 矛盾约束指令与 Z 轴高度栈数学不可满足证明
 
