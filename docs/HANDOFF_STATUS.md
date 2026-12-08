@@ -45,8 +45,8 @@
 - [ ] **M4：10 家大模型横向兼容性跑分归档 & 演示视频录制终审提交（进行中 · `v0.3.0` 定版就绪！）**
   - [x] **三大标准案例 + 四大真实开源复杂工程（共 7 套真板）100% 独立可克隆与双制造包统一**。
   - [x] **自动化多模型评测归档引擎 (`uv run mechpcb eval-vendor`)**：自动执行全部 4 大官方验收场景、记录 SHA-256 摘要、清理临时 CAD 大文件防 Git 膨胀并自动勾选 `VENDOR_MATRIX_AND_RUNBOOK.md`。
-  - [x] **OpenCASCADE 自动化回归单测与 CI 工作流模板**：`uv run pytest -v`（**22 项全绿通过**，覆盖 3 种壳体拓扑、限高天窗/矮封装消解、螺柱切边兜底、原生 `.epcb2` 图元合成及全部 7 套真板案例）+ [`scripts/github_actions_ci.yml`](../scripts/github_actions_ci.yml)（Ubuntu + Windows 双平台矩阵模板；本机 `gh` Token 授权 `workflow` scope 后移入 `.github/workflows/ci.yml` 即可激活云端徽章）。
-  - [x] **演示视频套件就绪**：交互式核验面板 [`docs/MECHPCB_DASHBOARD.html`](./MECHPCB_DASHBOARD.html)、4 幕分镜脚本 [`docs/DEMO_VIDEO_SCRIPT.md`](./DEMO_VIDEO_SCRIPT.md)、可视窗口一键加载脚本 [`scripts/open_demo_in_lceda.py`](../scripts/open_demo_in_lceda.py)。
+  - [x] **OpenCASCADE 自动化回归单测与 CI 工作流模板**：`uv run pytest -v`（**25 项全绿通过**，覆盖 3 种壳体拓扑、限高天窗/矮封装消解、螺柱切边兜底、原生 `.epcb2` 图元合成、标准 MCP JSON-RPC 2.0 协议、WebGL 网格导出及全部 7 套真板案例）+ [`scripts/github_actions_ci.yml`](../scripts/github_actions_ci.yml)。
+  - [x] **MCP + Skill 双模架构与离线 WebGL2 交互式 3D 工作台就绪**：内置标准 `uv run mechpcb mcp` Server（8 个精细化工具）、免安装离线 3D 爆炸/动态剖切面板 [`docs/MECHPCB_DASHBOARD.html`](./MECHPCB_DASHBOARD.html)（含 [`docs/mechpcb_3d_meshes.js`](./mechpcb_3d_meshes.js) 7 组真 B-rep 场景）、4 幕分镜脚本 [`docs/DEMO_VIDEO_SCRIPT.md`](./DEMO_VIDEO_SCRIPT.md)、可视窗口一键加载脚本 [`scripts/open_demo_in_lceda.py`](../scripts/open_demo_in_lceda.py)。
   - [ ] **待用户在 GUI 宿主中一键点选其余 8 家登记厂商**：打开 **Cursor Ultra**（跑 `Anthropic`、`xAI` 共 2 家）与 **豆包工作**（跑 `ByteDance`、`DeepSeek`、`Zhipu AI`、`Alibaba`、`Moonshot AI`、`StepFun` 共 6 家），粘贴 [`VENDOR_MATRIX_AND_RUNBOOK.md`](../examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md) 第 3 节的 4 行标准 Prompt 即可自动跑完归档！
   - [ ] **录制 3.5 分钟演示视频并官网提交**：按 [`docs/DEMO_VIDEO_SCRIPT.md`](./DEMO_VIDEO_SCRIPT.md) 录屏发布（简介保留 `#嘉立创EDA AI生态热身赛`），在活动主页提交终审。
 
@@ -61,7 +61,8 @@
 ├── pyproject.toml                     # uv Python 3.12 包配置 (mechpcb-studio v0.3.0)
 ├── docs/
 │   ├── HANDOFF_STATUS.md              # 本文件：跨会话/跨 Agent 状态与接力手册
-│   ├── MECHPCB_DASHBOARD.html         # 5 标签页可视化零干涉核验总览面板
+│   ├── MECHPCB_DASHBOARD.html         # 免安装离线 WebGL2 交互式 3D 爆炸/动态剖切/穿模透视工作台
+│   ├── mechpcb_3d_meshes.js           # 7 组真 OpenCASCADE B-rep 离线三维三角网格包 (44,668 tris)
 │   └── DEMO_VIDEO_SCRIPT.md           # 3.5 分钟实机录屏分镜脚本
 ├── skills/
 │   └── mechpcb-studio/SKILL.md        # 跨模型通用 Agent Skill 定义
@@ -75,10 +76,12 @@
 │   ├── interference_solver.py         # OpenCASCADE 三维布尔求交门禁 + 死穴/限高/螺柱兜底闭环编排器
 │   ├── deliverable_packager.py        # Gerber/BOM/CPL 制造包导出 + .epcb2 完整原生 3D 外壳图元合成回填器
 │   ├── report_renderer.py             # 中文工程核验报告与物理拦截报告生成器
+│   ├── mcp_server.py                  # 标准 MCP JSON-RPC 2.0 stdio Server (8 个精细化机电协同工具)
+│   ├── webgl_exporter.py              # OpenCASCADE B-rep 实体与精确布尔碰撞体离线 WebGL 网格导出器
 │   ├── eval_harness.py                # 10 大模型厂商标准化四场景实测与归档引擎
 │   └── cli.py                         # 统一确定性 CLI 入口 (`uv run mechpcb ...`)
 ├── tests/
-│   └── test_mechpcb_core.py           # 22 项无头 OpenCASCADE 几何、图元合成与 7 套真板零干涉回归单测
+│   └── test_mechpcb_core.py           # 25 项无头 OpenCASCADE 几何、MCP 协议、WebGL 与 7 套真板回归单测
 └── examples/
     ├── boards/                        # 可复现实验板生成脚本与源 .eprj3 工程
     ├── case01_555_breathing/          # 标准案例 1（正常样例 2）：螺柱三维碰撞 -> 反向推挤 C2 闭环

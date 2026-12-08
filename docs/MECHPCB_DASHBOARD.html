@@ -3,19 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MechPCB Studio v0.3.0 — 板壳机电三维零干涉闭环核验总览</title>
+  <title>MechPCB Studio v0.3.0 — 板壳机电三维零干涉交互式 CAD 核验工作台</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-soft: #263449;
-      --border: #334155;
+      --bg: #0b1120;
+      --panel: #151f32;
+      --panel-soft: #1e2b45;
+      --border: #2c3e5d;
       --text: #f8fafc;
       --muted: #94a3b8;
       --green: #22c55e;
       --red: #ef4444;
       --amber: #f59e0b;
       --cyan: #38bdf8;
+      --blue: #2563eb;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,9 +27,9 @@
       line-height: 1.55;
     }
     header {
-      padding: 28px 40px;
+      padding: 22px 36px;
       border-bottom: 1px solid var(--border);
-      background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+      background: linear-gradient(135deg, #0b1120 0%, #172554 100%);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -45,38 +46,240 @@
       color: var(--cyan);
       border: 1px solid rgba(56, 189, 248, 0.35);
     }
-    h1 { margin: 8px 0 4px; font-size: 24px; }
-    .sub { color: var(--muted); font-size: 14px; margin: 0; }
+    h1 { margin: 8px 0 4px; font-size: 23px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
     .kpi-bar {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 16px;
-      padding: 24px 40px 8px;
+      gap: 14px;
+      padding: 20px 36px 8px;
     }
     .kpi {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px 20px;
+      padding: 14px 18px;
     }
     .kpi .label { color: var(--muted); font-size: 12px; }
-    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 4px; color: var(--green); }
-    .kpi .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .kpi .val { font-size: 24px; font-weight: 700; margin-top: 3px; color: var(--green); }
+    .kpi .note { color: var(--muted); font-size: 12px; margin-top: 3px; }
+
+    /* Interactive 3D WebGL CAD Studio */
+    .cad-studio-wrap {
+      padding: 14px 36px 6px;
+    }
+    .cad-studio {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+    }
+    .cad-topbar {
+      padding: 12px 18px;
+      background: #10192b;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .scene-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .pill-btn {
+      background: var(--panel-soft);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill-btn:hover { border-color: var(--cyan); }
+    .pill-btn.active {
+      background: var(--blue);
+      border-color: #60a5fa;
+      color: #fff;
+    }
+    .pill-btn.clash-pill.active {
+      background: #b91c1c;
+      border-color: #f87171;
+    }
+    .cad-body {
+      display: grid;
+      grid-template-columns: 1fr 330px;
+      min-height: 450px;
+    }
+    @media (max-width: 980px) {
+      .cad-body { grid-template-columns: 1fr; }
+    }
+    .viewport-box {
+      position: relative;
+      height: 480px;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 38%, #1e293b 0%, #090e1a 88%);
+      user-select: none;
+    }
+    #cadCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #cadCanvas:active { cursor: grabbing; }
+    .hud-overlay {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .hud-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: rgba(11, 17, 32, 0.82);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(6px);
+    }
+    .hud-help {
+      position: absolute;
+      bottom: 10px;
+      left: 14px;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(11, 17, 32, 0.72);
+      padding: 4px 10px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    .cam-bar {
+      position: absolute;
+      bottom: 10px;
+      right: 14px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .mini-btn {
+      background: rgba(21, 31, 50, 0.88);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mini-btn:hover { border-color: var(--cyan); color: #fff; }
+    .cad-sidebar {
+      border-left: 1px solid var(--border);
+      padding: 16px 18px;
+      background: #121b2d;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: 13px;
+    }
+    .ctrl-group {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .ctrl-title {
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--cyan);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    .axis-btns {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .axis-btn {
+      background: var(--panel-soft);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .axis-btn.active {
+      background: #d97706;
+      border-color: #fbbf24;
+      color: #fff;
+    }
+    .chk-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 5px 0;
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .eco-compare-btn {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #22c55e;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .eco-compare-btn:hover { background: rgba(34, 197, 94, 0.25); }
+
     .tabs {
       display: flex;
-      gap: 10px;
-      padding: 20px 40px 0;
+      gap: 9px;
+      padding: 18px 36px 0;
       flex-wrap: wrap;
     }
     .tab-btn {
       background: var(--panel);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 10px 18px;
+      padding: 9px 16px;
       border-radius: 8px;
       cursor: pointer;
       font-weight: 600;
-      font-size: 14px;
+      font-size: 13.5px;
     }
     .tab-btn.active {
       background: #1d4ed8;
@@ -84,21 +287,21 @@
     }
     .section {
       display: none;
-      padding: 20px 40px 48px;
+      padding: 18px 36px 44px;
     }
     .section.active { display: block; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 24px;
-      margin-bottom: 20px;
+      padding: 22px;
+      margin-bottom: 18px;
     }
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-      gap: 20px;
-      margin-top: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+      gap: 18px;
+      margin-top: 14px;
     }
     .img-box {
       background: #ffffff;
@@ -109,7 +312,7 @@
     }
     .img-box img {
       max-width: 100%;
-      max-height: 340px;
+      max-height: 320px;
       object-fit: contain;
       border-radius: 6px;
     }
@@ -121,21 +324,30 @@
     .badge-red { color: var(--red); }
     .badge-green { color: var(--green); }
     code {
-      background: #0b1220;
+      background: #090f1d;
       padding: 3px 7px;
       border-radius: 5px;
       color: var(--cyan);
-      font-size: 13px;
+      font-size: 12.5px;
+    }
+    pre {
+      background: #090f1d;
+      border: 1px solid var(--border);
+      padding: 12px 14px;
+      border-radius: 8px;
+      overflow-x: auto;
+      color: #e2e8f0;
+      font-size: 12.5px;
     }
     table {
       width: 100%;
       border-collapse: collapse;
       margin-top: 12px;
-      font-size: 14px;
+      font-size: 13.5px;
     }
     th, td {
       border-bottom: 1px solid var(--border);
-      padding: 10px 12px;
+      padding: 9px 11px;
       text-align: left;
     }
     th { color: var(--muted); font-weight: 600; }
@@ -144,12 +356,12 @@
 <body>
   <header>
     <div>
-      <span class="tag">#嘉立创EDA AI生态热身赛 · AI Agent 赛道</span>
-      <h1>MechPCB Studio v0.3.0 — 板壳机电三维零干涉闭环协同智能体</h1>
+      <span class="tag">#嘉立创EDA AI生态热身赛 · AI Agent 赛道 (MCP + Skill 双模架构)</span>
+      <h1>MechPCB Studio v0.3.0 — 板壳机电三维零干涉交互式 CAD 核验工作台</h1>
       <p class="sub">嘉立创 EDA 专业版原生 CLI (<code>lceda-pro v4.1.126</code> + <code>.eprj3</code>) × OpenCASCADE 三维 B-rep 布尔几何内核 (<code>build123d 0.13.0</code>)</p>
     </div>
     <div style="text-align:right">
-      <div class="tag" style="background:rgba(34,197,94,0.15);color:#22c55e;border-color:rgba(34,197,94,0.4)">4 大官方验收场景 + 4 大真实开源真板全绿</div>
+      <div class="tag" style="background:rgba(34,197,94,0.15);color:#22c55e;border-color:rgba(34,197,94,0.4)">7 套真板实测 0.0000 mm³ · 22 项单测全绿</div>
       <p class="sub" style="margin-top:6px">GitHub: <code>humbertcleopatr-hash/mechpcb-studio</code></p>
     </div>
   </header>
@@ -171,24 +383,121 @@
       <div class="note">最小二乘刚体标定（优于 0.05 mm 门禁 700 倍）</div>
     </div>
     <div class="kpi">
-      <div class="label">双生态一键量产交付</div>
-      <div class="val">PCB + 3D壳</div>
-      <div class="note">Gerber/BOM/CPL + 免支撑 STL/STEP + .epcb2 外壳回填</div>
+      <div class="label">双生态量产 + 原生 3D 外壳图元合成</div>
+      <div class="val">PCB + 三维猴</div>
+      <div class="note">Gerber/BOM/CPL + STL/STEP + 17图元 .epcb2 + 树脂估价</div>
+    </div>
+  </div>
+
+  <!-- Interactive Offline WebGL2 3D CAD Exploded & Section Viewer -->
+  <div class="cad-studio-wrap">
+    <div class="cad-studio">
+      <div class="cad-topbar">
+        <div style="font-weight:700;font-size:14px;display:flex;align-items:center;gap:8px;">
+          <span style="color:var(--cyan)">◆ OpenCASCADE WebGL2 实时三维装配/爆炸/剖切检视器</span>
+          <span style="font-size:12px;color:var(--muted);font-weight:400">(免安装 · 100% 离线零依赖真 B-rep 网格)</span>
+        </div>
+        <div class="scene-pills" id="scenePills">
+          <button class="pill-btn active" data-scene="case02" onclick="selectScene('case02')">Case 02: 25°倾角 OLED 整机</button>
+          <button class="pill-btn clash-pill" data-scene="case01_before" onclick="selectScene('case01_before')">Case 01 改板前 (0.7755mm³ 穿模)</button>
+          <button class="pill-btn" data-scene="case01_after" onclick="selectScene('case01_after')">Case 01 ECO后 (0.0000mm³)</button>
+          <button class="pill-btn clash-pill" data-scene="case03a_before" onclick="selectScene('case03a_before')">Case 03A 修复前 (88.8mm³ 阻挡)</button>
+          <button class="pill-btn" data-scene="case03a_after" onclick="selectScene('case03a_after')">Case 03A 修复后 (0.0000mm³)</button>
+          <button class="pill-btn" data-scene="oshw_badge" onclick="selectScene('oshw_badge')">开源真板: 4层295器件胸牌</button>
+          <button class="pill-btn" data-scene="oshw_minekey" onclick="selectScene('oshw_minekey')">开源真板: 18°机械小键盘</button>
+        </div>
+      </div>
+
+      <div class="cad-body">
+        <div class="viewport-box">
+          <canvas id="cadCanvas"></canvas>
+          <div class="hud-overlay">
+            <div class="hud-badge" id="hudTitle">加载三维场景中...</div>
+            <div class="hud-badge" id="hudStatus" style="font-size:12px;"></div>
+          </div>
+          <div class="hud-help">🖱️ 左键拖拽：360° 旋转 · 右键/Shift拖拽：平移 · 滚轮：缩放</div>
+          <div class="cam-bar">
+            <button class="mini-btn" onclick="setCameraPreset('iso')">等轴测 (Iso)</button>
+            <button class="mini-btn" onclick="setCameraPreset('usbc')">Type-C 接口正视</button>
+            <button class="mini-btn" onclick="setCameraPreset('top')">俯视图 (Top)</button>
+            <button class="mini-btn" style="border-color:#f59e0b;color:#fcd34d" onclick="activateKeySection()">✂️ 一键关键剖面特写</button>
+          </div>
+        </div>
+
+        <div class="cad-sidebar">
+          <div id="ecoQuickBox" style="display:none;">
+            <button class="eco-compare-btn" id="ecoToggleBtn" onclick="toggleBeforeAfterEco()">⚡ 切换查看自动 ECO 修复前后对比</button>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-title">
+              <span>上下壳爆炸展开 (Exploded View)</span>
+              <span id="explodeVal">0.0 mm</span>
+            </div>
+            <input type="range" id="explodeSlider" min="0" max="32" step="0.5" value="0" oninput="onExplodeChange(this.value)" />
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-title">
+              <span>实时三维动态剖切面 (Section Cut)</span>
+              <span id="clipVal" style="color:#fbbf24">关闭</span>
+            </div>
+            <div class="axis-btns">
+              <button class="axis-btn active" data-axis="off" onclick="setClipAxis('off')">关闭</button>
+              <button class="axis-btn" data-axis="x" onclick="setClipAxis('x')">X 轴剖切</button>
+              <button class="axis-btn" data-axis="y" onclick="setClipAxis('y')">Y 轴剖切</button>
+              <button class="axis-btn" data-axis="z" onclick="setClipAxis('z')">Z 轴剖切</button>
+            </div>
+            <input type="range" id="clipSlider" min="0" max="100" step="0.5" value="50" disabled oninput="onClipSliderChange(this.value)" />
+            <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">琥珀色斜纹高亮处即为被剖切面切开的实心壳壁/螺柱止口截面</div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-title"><span>图层透视与干涉包络开关</span></div>
+            <label class="chk-row">
+              <input type="checkbox" id="chkXrayTop" onchange="onLayerToggle()" />
+              <span class="legend-dot" style="background:#c28ad6"></span>
+              <span>上壳半透明 X-Ray 透视内部器件</span>
+            </label>
+            <label class="chk-row">
+              <input type="checkbox" id="chkShowTop" checked onchange="onLayerToggle()" />
+              <span class="legend-dot" style="background:#c28ad6"></span>
+              <span>显示 3D 上壳实体 (Top Shell)</span>
+            </label>
+            <label class="chk-row">
+              <input type="checkbox" id="chkShowBot" checked onchange="onLayerToggle()" />
+              <span class="legend-dot" style="background:#388fb8"></span>
+              <span>显示 3D 下壳实体 (Bottom Shell)</span>
+            </label>
+            <label class="chk-row">
+              <input type="checkbox" id="chkShowSweep" onchange="onLayerToggle()" />
+              <span class="legend-dot" style="background:#38d9f2"></span>
+              <span>显示 Type-C 外部线材胶壳扫掠体</span>
+            </label>
+            <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px;">
+              <span><i class="legend-dot" style="background:#1c854f"></i> PCB基板</span>
+              <span><i class="legend-dot" style="background:#c2945c"></i> 贴片阻容</span>
+              <span><i class="legend-dot" style="background:#fa2933"></i> 布尔穿模实体</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
   <div class="tabs">
-    <button class="tab-btn active" onclick="showTab('c2', this)">案例 2（正常样例 1）：25° 桌面倾角 OLED 整机</button>
-    <button class="tab-btn" onclick="showTab('c1', this)">案例 1（正常样例 2）：螺柱三维碰撞 → 反向改 PCB</button>
-    <button class="tab-btn" onclick="showTab('c3a', this)">案例 3A（异常样例 1）：3 类装配死穴自动修复</button>
-    <button class="tab-btn" onclick="showTab('c3b', this)">案例 3B（异常样例 2）：违反物理极限数学拦截</button>
-    <button class="tab-btn" onclick="showTab('oshw', this)">泛化基准：4 大立创开源复杂真板（4层295器件）</button>
+    <button class="tab-btn active" onclick="showTab('c2', this, 'case02')">案例 2（正常样例 1）：25° 桌面倾角 OLED 整机</button>
+    <button class="tab-btn" onclick="showTab('c1', this, 'case01_before')">案例 1（正常样例 2）：螺柱三维碰撞 → 反向改 PCB</button>
+    <button class="tab-btn" onclick="showTab('c3a', this, 'case03a_before')">案例 3A（异常样例 1）：3 类装配死穴自动修复</button>
+    <button class="tab-btn" onclick="showTab('c3b', this, null)">案例 3B（异常样例 2）：违反物理极限数学拦截</button>
+    <button class="tab-btn" onclick="showTab('oshw', this, 'oshw_badge')">泛化基准：4 大立创开源复杂真板（4层295器件）</button>
+    <button class="tab-btn" onclick="showTab('mcp', this, null)">MCP + Skill 双模 Agent 架构</button>
   </div>
 
   <div id="c2" class="section active">
     <div class="card">
-      <h2 style="margin-top:0">案例 2（正常样例 1）：<code>oled-control-panel.eprj3</code> — R3.0mm 圆角板 + 25° 桌面倾角外壳 + 双制造包</h2>
-      <p class="sub">输入含 Type-C、AMS1117-3.3、CH32V003、0.96" OLED、双轻触按键、状态灯及 4×M2.5 孔的圆角控制板，一键输出桌面 25° 倾角防翘曲上下壳、一体式 U 型悬臂弹性按键、OLED 阶梯倒角视窗、散热格栅、全套 Gerber/BOM/CPL 及嘉立创 <code>.epcb2</code> 3D 外壳同屏预览（<code>nativeShellStepSize = 345,215 B</code>）。</p>
+      <h2 style="margin-top:0">案例 2（正常样例 1）：<code>oled-control-panel.eprj3</code> — R3.0mm 圆角板 + 25° 桌面倾角外壳 + 16 图元原生回填</h2>
+      <p class="sub">输入含 Type-C、AMS1117-3.3、CH32V003、0.96" OLED、双轻触按键、状态灯及 4×M2.5 孔的圆角控制板，一键输出桌面 25° 倾角防翘曲上下壳、一体式 U 型悬臂弹性按键、OLED 阶梯倒角视窗、散热格栅、全套 Gerber/BOM/CPL、嘉立创三维猴树脂估价（<code>18.14 g ≈ ¥10.88</code>）及 <code>.epcb2</code> 16 个完整原生 3D 外壳图元回填（<code>653,039 B</code> STEP）。</p>
       <div class="grid-2">
         <div class="img-box">
           <img src="../examples/case02_oled_control_panel/renders/3d_tilted_iso.png" alt="Case 02 Tilted Iso" />
@@ -205,15 +514,15 @@
   <div id="c1" class="section">
     <div class="card">
       <h2 style="margin-top:0">案例 1（正常样例 2）：<code>breathing-led-555.eprj3</code> — 四角螺柱压环碰撞 → 反向驱动嘉立创 CLI 推挤改板</h2>
-      <p class="sub">右上角电容 <code>C2</code> 在二维 PCB 中满足安全间距（2D DRC=0），但三维装配中与 <code>MH3</code> Ø6.0mm 螺柱压环发生 <code>0.77551 mm³</code> 穿模；求解器自动计算避障向量 <code>dx = -1.158 mm</code>，调用 <code>lceda-pro</code> 仅拆除相连 5 段铜线、平移器件并绕障重连，复核原生 <code>DRC = 0</code> 且三维干涉归零。</p>
+      <p class="sub">右上角电容 <code>C2</code> 在二维 PCB 中满足安全间距（2D DRC=0），但三维装配中与 <code>MH3</code> Ø6.0mm 螺柱压环发生 <code>0.77551 mm³</code> 穿模（上方 3D 视口中已用红色脉冲实体精确标出！）；求解器自动计算避障向量 <code>dx = -1.158 mm</code>，调用 <code>lceda-pro</code> 仅拆除相连 5 段铜线、平移器件并绕障重连，复核原生 <code>sch_Drc = 0</code> &amp; <code>pcb_Drc = 0</code> 且三维干涉归零。</p>
       <div class="grid-2">
         <div class="img-box">
-          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_before_eco.png" alt="Before ECO" />
+          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_c2_before_eco.png" alt="Before ECO" />
           <div class="caption"><span class="badge-red">COLLISION: 0.7755 mm³</span> · 改板前过 MH3 剖面：C2 侵入上盖压板环实体</div>
         </div>
         <div class="img-box">
-          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_after_eco.png" alt="After ECO" />
-          <div class="caption"><span class="badge-green">RESOLVED: 0.0000 mm³ &amp; DRC=0</span> · 自动 ECO 推挤重连后同一剖面净空达标</div>
+          <img src="../examples/case01_555_breathing/renders/3d_section_mh3_c2_after_eco.png" alt="After ECO" />
+          <div class="caption"><span class="badge-green">RESOLVED: 0.0000 mm³ &amp; ERC/DRC=0</span> · 自动 ECO 推挤重连后同一剖面净空达标</div>
         </div>
       </div>
     </div>
@@ -222,11 +531,11 @@
   <div id="c3a" class="section">
     <div class="card">
       <h2 style="margin-top:0">案例 3A（异常样例 1）：<code>trap-control-board.eprj3</code> — 3 类机电装配死穴全检出与闭环修复</h2>
-      <p class="sub">一次精准捕获：① <code>J1 (USB-C)</code> 内缩 <code>4.20 mm</code> 导致外部数据线外模发生 <code>91.4608 mm³</code> 穿墙阻挡；② <code>MH1</code> 距板边仅 <code>2.53 mm &lt; 3.00 mm</code> 螺柱半径；③ <code>U1 (TP4056, 950mW)</code> 全密封无散热孔。自动将 <code>J1</code> 推至板边重连 10 段铜线、切换 <code>hybrid</code> 卡扣+切边螺柱并开启顶盖对流百叶窗。</p>
+      <p class="sub">一次精准捕获：① <code>J1 (USB-C)</code> 内缩 <code>4.20 mm</code> 导致外部数据线外模发生 <code>88.77–91.46 mm³</code> 穿墙阻挡；② <code>MH1</code> 距板边仅 <code>2.53 mm &lt; 3.00 mm</code> 螺柱半径；③ <code>U1 (TP4056, 950mW)</code> 全密封无散热孔。自动将 <code>J1</code> 推至板边重连 10 段铜线、切换 <code>hybrid</code> 卡扣+切边螺柱并开启顶盖对流百叶窗。</p>
       <div class="grid-2">
         <div class="img-box">
           <img src="../examples/case03_trap_diagnosis_and_guard/renders/3d_trap_before_usbc_blocked.png" alt="Trap Before" />
-          <div class="caption"><span class="badge-red">BLOCKED: 91.4608 mm³ + 3 项死穴</span> · 修复前：Type-C 内缩致插头穿墙阻挡 + 顶盖无散热孔</div>
+          <div class="caption"><span class="badge-red">BLOCKED + 3 项死穴</span> · 修复前：Type-C 内缩致插头穿墙阻挡 + 顶盖无散热孔</div>
         </div>
         <div class="img-box">
           <img src="../examples/case03_trap_diagnosis_and_guard/renders/3d_trap_after_eco_resolved.png" alt="Trap After" />
@@ -239,15 +548,15 @@
   <div id="c3b" class="section">
     <div class="card">
       <h2 style="margin-top:0">案例 3B（异常样例 2）：违反几何物理极限的矛盾指令数学证明安全拦截</h2>
-      <p class="sub">当输入指令要求将含 <code>6.50 mm</code> 高锁定接插件 <code>J2</code> 的板卡塞入外高 <code>6.00 mm</code> 全封闭外壳且同时指定 <code>--forbid-cutout --forbid-part-swap</code> 时，Gate 0 可行性证明器拒绝生成穿模伪造 CAD，输出严格不等式证明与 3 套工程折中方案：</p>
+      <p class="sub">当输入指令要求将含 <code>6.50 mm</code> 高锁定接插件 <code>J2</code> 的板卡塞入外高 <code>6.00 mm</code> 全封闭外壳且同时指定 <code>--forbid-cutout --forbid-part-swap</code> 时，Gate 0 可行性证明器拒绝生成穿模伪造 CAD，输出严格不等式证明与 3 套工程折中方案（若放开约束，<code>v0.3.0</code> 可自动开倒角天窗或切换立创现货矮封装 <code>LCSC C2939390</code>）：</p>
       <p><code>Z_stack_min = wall_bot(2.00) + clear_bot(2.40) + pcb_t(1.60) + H_J2(6.50) + airgap(0.30) + wall_top(2.00) = 14.80 mm &gt; H_target(6.00 mm) [deficit = 8.80 mm; CNC 1.2mm 极限薄壁下限 = 11.20 mm]</code></p>
       <table>
         <thead>
           <tr><th>方案编号</th><th>工程权衡策略</th><th>可达合法整机高度</th><th>工程说明</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>Plan A</code></td><td>局部凸台 / 伸出天窗方案（保留 J2）</td><td><code>11.30 mm</code></td><td>主体采用 1.6mm 壁厚 + 1.2mm 底隙，仅在 J2 正上方开设局部接插件天窗</td></tr>
-          <tr><td><code>Plan B</code></td><td>立创现货卧贴矮封装替换方案（替换 J2）</td><td><code>11.30 mm</code></td><td>将 6.50mm 直立接插件替换为 2.00mm 卧贴连接器，维持全封闭外壳</td></tr>
+          <tr><td><code>Plan A</code></td><td>局部凸台 / 伸出天窗方案（保留 J2）</td><td><code>11.30 mm</code></td><td>主体采用 1.6mm 壁厚 + 1.2mm 底隙，仅在 J2 正上方自动切削倒角天窗</td></tr>
+          <tr><td><code>Plan B</code></td><td>立创现货卧贴矮封装替换方案（替换 J2）</td><td><code>11.30 mm</code></td><td>将 6.50mm 直立接插件自动替换为 2.00mm 卧贴连接器 (<code>C2939390</code>)，维持全封闭外壳</td></tr>
           <tr><td><code>Plan C</code></td><td>不改板不破壳最小合法全封闭壳高</td><td><code>14.80 mm</code> (CNC: <code>11.20 mm</code>)</td><td>维持原器件与全封闭顶盖不变，放宽整机外高上限至物理可行下界</td></tr>
         </tbody>
       </table>
@@ -282,12 +591,532 @@
     </div>
   </div>
 
+  <div id="mcp" class="section">
+    <div class="card">
+      <h2 style="margin-top:0">MCP Server + Agent Skill 双模智能体接入架构（无缝兼容 10+ 全球大模型与任意 Agent 宿主）</h2>
+      <p class="sub">除通用命令行技能 <code>skills/mechpcb-studio/SKILL.md</code> 外，<code>v0.3.0</code> 原生内置符合 JSON-RPC 2.0 标准协议的 <code>mechpcb mcp</code> Server，暴露 8 个细粒度机电感知与协同求解 Tool，支持大模型针对模糊自然语言需求自主读取死穴诊断并多步推理权衡方案：</p>
+      <pre>{
+  "mcpServers": {
+    "mechpcb-studio": {
+      "command": "uv",
+      "args": ["--directory", "D:/jlc-contest/03-mechpcb-studio", "run", "mechpcb", "mcp"]
+    }
+  }
+}</pre>
+      <table>
+        <thead>
+          <tr><th>MCP Tool 名称</th><th>智能体决策职责</th><th>输出结构化反馈</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>mechpcb_doctor</code></td><td>探测嘉立创 <code>lceda-pro</code> 桥接与 OpenCASCADE 内核版本</td><td>客户端版本、连接状态、内核版本</td></tr>
+          <tr><td><code>mechpcb_extract_ir</code></td><td>提取圆角/异形板框、安装孔与器件包络，导出 STEP 并完成刚体标定</td><td><code>mecad_ir.json</code> + <code>RMS &lt; 0.05 mm</code></td></tr>
+          <tr><td><code>mechpcb_diagnose_feasibility_and_traps</code></td><td>运行 Z 栈不等式数学证明与 3 类装配死穴扫描，支持动态试算不同限高权衡</td><td>可行性证明、3 套折中方案、死穴清单</td></tr>
+          <tr><td><code>mechpcb_generate_enclosure</code></td><td>按选定拓扑（标准/倾角/挂耳）生成水密上下壳 STEP/STL 与三维猴估价</td><td>水密体积、三维猴树脂/尼龙克重与报价</td></tr>
+          <tr><td><code>mechpcb_check_3d_collision</code></td><td>执行精确 OpenCASCADE 布尔体积求交与外部 Type-C 插头胶壳扫掠校验</td><td>逐位号干涉体积 <code>mm³</code> 与推挤/换件建议</td></tr>
+          <tr><td><code>mechpcb_apply_surgical_eco</code></td><td>反向驱动 <code>lceda-pro</code> 局部推挤/换立创矮封装 + 绕障重布线 + 事务回滚保护</td><td><code>sch_Drc=0</code>、<code>pcb_Drc=0</code>、归零复验</td></tr>
+          <tr><td><code>mechpcb_pack_and_backfill</code></td><td>一键导出嘉立创 Gerber/BOM/CPL 并向 <code>.epcb2</code> 合成完整原生 3D 外壳图元</td><td>制造包清单 + 7–17 个原生 3D 壳体图元</td></tr>
+          <tr><td><code>mechpcb_run_closed_loop_pipeline</code></td><td>一键端到端全自动闭环编排并产出中文工程核验报告</td><td><code>MECHPCB_REPORT.md</code> + 全量交付物</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="./mechpcb_3d_meshes.js"></script>
   <script>
-    function showTab(id, btn) {
+    function showTab(id, btn, linkedScene) {
       document.querySelectorAll('.section').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
       document.getElementById(id).classList.add('active');
       btn.classList.add('active');
+      if (linkedScene && window.MECHPCB_3D_SCENES && window.MECHPCB_3D_SCENES[linkedScene]) {
+        selectScene(linkedScene);
+      }
+    }
+
+    // =========================================================================
+    // Pure WebGL2 Offline CAD Studio Engine (Exploded View + Live Section Cut)
+    // =========================================================================
+    const SCENE_LABELS = {
+      case02: { title: 'Case 02: oled-control-panel (R3.0圆角 + 25°桌面倾角壳)', status: '✅ 三维布尔干涉 = 0.0000 mm³ · 16个原生3D图元', ok: true, pair: null },
+      case01_before: { title: 'Case 01 改板前: C2 电容撞上 MH3 螺柱压环', status: '🔴 检出三维实体穿模 = 0.7755 mm³ (点右侧按钮对比 ECO 后)', ok: false, pair: 'case01_after' },
+      case01_after: { title: 'Case 01 自动 ECO 后: C2 向左推挤 -1.158mm 并绕障重布线', status: '✅ 三维干涉 = 0.0000 mm³ · 原生 ERC=0 & DRC=0', ok: true, pair: 'case01_before' },
+      case03a_before: { title: 'Case 03A 修复前: J1 Type-C 内缩 4.2mm + MH1贴边 + U1密封', status: '🔴 线材外模穿墙阻挡 = 88.77 mm³ + 3 项装配死穴', ok: false, pair: 'case03a_after' },
+      case03a_after: { title: 'Case 03A 自动修复后: J1 推至板边 + 混合卡扣 + 3槽散热百叶', status: '✅ 三维干涉 = 0.0000 mm³ · pluggable=true & DRC=0', ok: true, pair: 'case03a_before' },
+      oshw_badge: { title: '立创开源官方标杆: PROMPT BADGE (4层 · 295颗物理器件)', status: '✅ 三维干涉 = 0.0000 mm³ · 32×8 LED点阵视窗 · 三维猴树脂 29.6g', ok: true, pair: null },
+      oshw_minekey: { title: '立创开源真板: MineKey 机械小键盘 (4层 · 18°倾角 · 11轴座+EC11)', status: '✅ 三维干涉 = 0.0000 mm³ · 17个原生 .epcb2 3D图元 · 树脂 43.6g', ok: true, pair: null }
+    };
+
+    const canvas = document.getElementById('cadCanvas');
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, stencil: false });
+
+    let prog = null;
+    let uLocs = {};
+    const gpuCache = {};
+    let currentSceneKey = 'case02';
+    let explodeMm = 0.0;
+    let clipAxis = 'off'; // 'off' | 'x' | 'y' | 'z'
+    let clipRatio = 0.5;
+    let clipCoordMm = 0.0;
+
+    // Z-up turntable camera state
+    const cam = {
+      yaw: -2.25,
+      pitch: 0.56,
+      radius: 115.0,
+      target: [30.0, 20.0, 2.0],
+      dragging: false,
+      panning: false,
+      lastX: 0,
+      lastY: 0
+    };
+
+    function b64ToUint8(b64) {
+      const bin = atob(b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return arr;
+    }
+
+    function compileShader(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        console.error('Shader compile error:', gl.getShaderInfoLog(s));
+      }
+      return s;
+    }
+
+    function initGL() {
+      if (!gl) {
+        document.getElementById('hudTitle').textContent = '当前浏览器未启用 WebGL2，请使用现代 Chrome / Edge 查看 3D 视图';
+        return;
+      }
+      const vsSrc = `#version 300 es
+        layout(location = 0) in vec3 aPos;
+        uniform mat4 uViewProj;
+        uniform float uExplodeZ;
+        out vec3 vWorldPos;
+        void main() {
+          vec3 wp = vec3(aPos.x, aPos.y, aPos.z + uExplodeZ);
+          vWorldPos = wp;
+          gl_Position = uViewProj * vec4(wp, 1.0);
+        }
+      `;
+      const fsSrc = `#version 300 es
+        precision highp float;
+        in vec3 vWorldPos;
+        uniform vec4 uColor;
+        uniform vec3 uEyePos;
+        uniform int uClipEnabled;
+        uniform vec3 uClipNormal;
+        uniform float uClipCoord;
+        uniform int uIsClash;
+        uniform float uTime;
+        out vec4 fragColor;
+        void main() {
+          if (uClipEnabled == 1) {
+            if (dot(vWorldPos, uClipNormal) > uClipCoord) {
+              discard;
+            }
+          }
+          vec3 dx = dFdx(vWorldPos);
+          vec3 dy = dFdy(vWorldPos);
+          vec3 N = normalize(cross(dx, dy));
+          if (!gl_FrontFacing) N = -N;
+
+          vec3 V = normalize(uEyePos - vWorldPos);
+          vec3 L1 = normalize(vec3(-0.52, -0.68, 0.85));
+          vec3 L2 = normalize(vec3(0.72, 0.45, 0.35));
+          float d1 = max(dot(N, L1), 0.0);
+          float d2 = max(dot(N, L2), 0.0) * 0.40;
+          float hemi = 0.5 + 0.5 * N.z;
+          vec3 H = normalize(L1 + V);
+          float spec = pow(max(dot(N, H), 0.0), 38.0) * 0.26;
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.14;
+
+          vec3 base = uColor.rgb;
+          float alpha = uColor.a;
+
+          if (uClipEnabled == 1 && !gl_FrontFacing && alpha > 0.90 && uIsClash == 0) {
+            float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.y + vWorldPos.z) * 1.2));
+            base = mix(vec3(0.96, 0.62, 0.08), base * 0.72 + vec3(0.28, 0.15, 0.02), stripe * 0.45);
+          }
+
+          vec3 lit = base * (0.25 + 0.14 * hemi + 0.64 * d1 + d2) + vec3(spec + rim);
+          if (uIsClash == 1) {
+            float pulse = 0.55 + 0.45 * sin(uTime * 5.2);
+            lit = mix(vec3(1.0, 0.10, 0.16), vec3(1.0, 0.58, 0.12), pulse * 0.55) * 1.15;
+          }
+          fragColor = vec4(clamp(lit, 0.0, 1.0), alpha);
+        }
+      `;
+      prog = gl.createProgram();
+      gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog);
+      uLocs = {
+        uViewProj: gl.getUniformLocation(prog, 'uViewProj'),
+        uExplodeZ: gl.getUniformLocation(prog, 'uExplodeZ'),
+        uColor: gl.getUniformLocation(prog, 'uColor'),
+        uEyePos: gl.getUniformLocation(prog, 'uEyePos'),
+        uClipEnabled: gl.getUniformLocation(prog, 'uClipEnabled'),
+        uClipNormal: gl.getUniformLocation(prog, 'uClipNormal'),
+        uClipCoord: gl.getUniformLocation(prog, 'uClipCoord'),
+        uIsClash: gl.getUniformLocation(prog, 'uIsClash'),
+        uTime: gl.getUniformLocation(prog, 'uTime')
+      };
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    function getGpuParts(sceneKey) {
+      if (gpuCache[sceneKey]) return gpuCache[sceneKey];
+      const sc = (window.MECHPCB_3D_SCENES || {})[sceneKey];
+      if (!sc) return [];
+      const list = [];
+      for (const p of sc.parts) {
+        if (!p.mesh || !p.mesh.v_count || !p.mesh.t_count) continue;
+        const posBytes = b64ToUint8(p.mesh.pos_b64);
+        const idxBytes = b64ToUint8(p.mesh.idx_b64);
+        const posArr = new Float32Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 4);
+        const isU32 = p.mesh.idx_type === 'u32';
+        const idxArr = isU32
+          ? new Uint32Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 4)
+          : new Uint16Array(idxBytes.buffer, idxBytes.byteOffset, idxBytes.byteLength / 2);
+
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const vbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+
+        list.push({
+          meta: p,
+          vao,
+          count: idxArr.length,
+          glIdxType: isU32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+        });
+      }
+      gpuCache[sceneKey] = list;
+      return list;
+    }
+
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad / 2);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, (2 * far * near) * nf, 0
+      ]);
+    }
+
+    function mat4LookAt(eye, center, up) {
+      let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+      let zlen = Math.hypot(zx, zy, zz) || 1;
+      zx /= zlen; zy /= zlen; zz /= zlen;
+      let xx = up[1] * zz - up[2] * zy;
+      let xy = up[2] * zx - up[0] * zz;
+      let xz = up[0] * zy - up[1] * zx;
+      let xlen = Math.hypot(xx, xy, xz);
+      if (xlen < 1e-5) { xx = 1; xy = 0; xz = 0; } else { xx /= xlen; xy /= xlen; xz /= xlen; }
+      const yx = zy * xz - zz * xy;
+      const yy = zz * xx - zx * xz;
+      const yz = zx * xy - zy * xx;
+      return new Float32Array([
+        xx, yx, zx, 0,
+        xy, yy, zy, 0,
+        xz, yz, zz, 0,
+        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+        1
+      ]);
+    }
+
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function fitCameraToScene(sc, keepAngles) {
+      if (!sc) return;
+      const cx = 0.5 * (sc.bbox_min[0] + sc.bbox_max[0]);
+      const cy = 0.5 * (sc.bbox_min[1] + sc.bbox_max[1]);
+      const cz = 0.5 * (sc.bbox_min[2] + sc.bbox_max[2]);
+      const dx = sc.bbox_max[0] - sc.bbox_min[0];
+      const dy = sc.bbox_max[1] - sc.bbox_min[1];
+      const dz = sc.bbox_max[2] - sc.bbox_min[2];
+      cam.target = [cx, cy, cz];
+      if (!keepAngles) {
+        cam.radius = Math.max(dx, dy, dz) * 1.62;
+        cam.yaw = -2.22;
+        cam.pitch = 0.56;
+      }
+    }
+
+    function updateClipCoordFromRatio() {
+      const sc = (window.MECHPCB_3D_SCENES || {})[currentSceneKey];
+      if (!sc || clipAxis === 'off') {
+        document.getElementById('clipVal').textContent = '关闭';
+        return;
+      }
+      const axIdx = clipAxis === 'x' ? 0 : (clipAxis === 'y' ? 1 : 2);
+      const pad = axIdx === 2 ? explodeMm + 2.0 : 1.5;
+      const lo = sc.bbox_min[axIdx] - pad;
+      const hi = sc.bbox_max[axIdx] + pad;
+      clipCoordMm = lo + clipRatio * (hi - lo);
+      document.getElementById('clipVal').textContent = `${clipAxis.toUpperCase()} ≤ ${clipCoordMm.toFixed(1)} mm`;
+    }
+
+    function selectScene(key, keepCamera) {
+      const scenes = window.MECHPCB_3D_SCENES || {};
+      if (!scenes[key]) return;
+      currentSceneKey = key;
+      const sc = scenes[key];
+
+      document.querySelectorAll('#scenePills .pill-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.scene === key);
+      });
+
+      const info = SCENE_LABELS[key] || { title: key, status: '', ok: true, pair: null };
+      document.getElementById('hudTitle').textContent = info.title;
+      const stEl = document.getElementById('hudStatus');
+      stEl.textContent = info.status;
+      stEl.style.color = info.ok ? '#4ade80' : '#f87171';
+
+      const ecoBox = document.getElementById('ecoQuickBox');
+      const ecoBtn = document.getElementById('ecoToggleBtn');
+      if (info.pair) {
+        ecoBox.style.display = 'block';
+        ecoBtn.textContent = sc.has_clash
+          ? '⚡ 一键切换：查看自动 ECO 修复后 (0.0000 mm³)'
+          : '↩️ 切换回改板前：查看红色三维穿模干涉态';
+      } else {
+        ecoBox.style.display = 'none';
+      }
+
+      // Auto-enable X-Ray Top & Plug Sweep on collision scenes so clash volume is immediately visible!
+      document.getElementById('chkXrayTop').checked = !!sc.has_clash;
+      document.getElementById('chkShowSweep').checked = (key === 'case03a_before' || key === 'case03a_after');
+
+      fitCameraToScene(sc, keepCamera);
+      updateClipCoordFromRatio();
+    }
+
+    function toggleBeforeAfterEco() {
+      const info = SCENE_LABELS[currentSceneKey];
+      if (info && info.pair) {
+        selectScene(info.pair, true);
+      }
+    }
+
+    function onExplodeChange(val) {
+      explodeMm = parseFloat(val);
+      document.getElementById('explodeVal').textContent = `${explodeMm.toFixed(1)} mm`;
+      updateClipCoordFromRatio();
+    }
+
+    function setClipAxis(ax) {
+      clipAxis = ax;
+      document.querySelectorAll('.axis-btn').forEach(b => b.classList.toggle('active', b.dataset.axis === ax));
+      const sl = document.getElementById('clipSlider');
+      sl.disabled = (ax === 'off');
+      updateClipCoordFromRatio();
+    }
+
+    function onClipSliderChange(val) {
+      clipRatio = parseFloat(val) / 100.0;
+      updateClipCoordFromRatio();
+    }
+
+    function activateKeySection() {
+      const sc = (window.MECHPCB_3D_SCENES || {})[currentSceneKey];
+      if (!sc || !sc.section_preset) return;
+      const p = sc.section_preset;
+      const ax = p.axis || 'y';
+      const axIdx = ax === 'x' ? 0 : (ax === 'y' ? 1 : 2);
+      const lo = sc.bbox_min[axIdx] - 1.5;
+      const hi = sc.bbox_max[axIdx] + 1.5;
+      clipRatio = Math.max(0.05, Math.min(0.95, (p.coord_mm - lo) / Math.max(1.0, hi - lo)));
+      document.getElementById('clipSlider').value = (clipRatio * 100).toFixed(1);
+      document.getElementById('chkXrayTop').checked = false;
+      setClipAxis(ax);
+      if (ax === 'y') {
+        cam.yaw = 1.57;
+        cam.pitch = 0.28;
+      } else {
+        cam.yaw = 0.0;
+        cam.pitch = 0.28;
+      }
+    }
+
+    function setCameraPreset(mode) {
+      const sc = (window.MECHPCB_3D_SCENES || {})[currentSceneKey];
+      fitCameraToScene(sc, false);
+      if (mode === 'usbc') {
+        cam.yaw = 3.1416;
+        cam.pitch = 0.14;
+        cam.radius *= 0.88;
+      } else if (mode === 'top') {
+        cam.yaw = -1.5708;
+        cam.pitch = 1.48;
+      }
+    }
+
+    function onLayerToggle() {}
+
+    // Mouse interaction handlers
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('mousedown', e => {
+      cam.dragging = true;
+      cam.panning = (e.button === 2 || e.shiftKey);
+      cam.lastX = e.clientX;
+      cam.lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => { cam.dragging = false; });
+    window.addEventListener('mousemove', e => {
+      if (!cam.dragging) return;
+      const dx = e.clientX - cam.lastX;
+      const dy = e.clientY - cam.lastY;
+      cam.lastX = e.clientX;
+      cam.lastY = e.clientY;
+      if (!cam.panning) {
+        cam.yaw -= dx * 0.0085;
+        cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + dy * 0.0085));
+      } else {
+        const panScale = cam.radius * 0.0016;
+        const rx = -Math.sin(cam.yaw), ry = Math.cos(cam.yaw);
+        cam.target[0] -= rx * dx * panScale;
+        cam.target[1] -= ry * dx * panScale;
+        cam.target[2] += dy * panScale;
+      }
+    });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.10 : 0.90;
+      cam.radius = Math.max(18.0, Math.min(480.0, cam.radius * factor));
+    }, { passive: false });
+
+    function drawPart(item, color, explodeZ, isClash) {
+      gl.uniform1f(uLocs.uExplodeZ, explodeZ);
+      gl.uniform4fv(uLocs.uColor, color);
+      gl.uniform1i(uLocs.uIsClash, isClash ? 1 : 0);
+      gl.bindVertexArray(item.vao);
+      gl.drawElements(gl.TRIANGLES, item.count, item.glIdxType, 0);
+    }
+
+    function renderLoop(nowMs) {
+      if (!gl || !prog) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const box = canvas.parentElement;
+      const w = Math.floor(box.clientWidth * dpr);
+      const h = Math.floor(box.clientHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0.055, 0.085, 0.145, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const eye = [
+        cam.target[0] + cam.radius * Math.cos(cam.pitch) * Math.cos(cam.yaw),
+        cam.target[1] + cam.radius * Math.cos(cam.pitch) * Math.sin(cam.yaw),
+        cam.target[2] + cam.radius * Math.sin(cam.pitch)
+      ];
+      const proj = mat4Perspective(38 * Math.PI / 180, Math.max(1, w) / Math.max(1, h), 1.5, 1500.0);
+      const view = mat4LookAt(eye, cam.target, [0, 0, 1]);
+      const vp = mat4Mul(proj, view);
+
+      gl.useProgram(prog);
+      gl.uniformMatrix4fv(uLocs.uViewProj, false, vp);
+      gl.uniform3fv(uLocs.uEyePos, eye);
+      gl.uniform1f(uLocs.uTime, nowMs * 0.001);
+
+      if (clipAxis === 'off') {
+        gl.uniform1i(uLocs.uClipEnabled, 0);
+      } else {
+        gl.uniform1i(uLocs.uClipEnabled, 1);
+        const norm = clipAxis === 'x' ? [1, 0, 0] : (clipAxis === 'y' ? [0, 1, 0] : [0, 0, 1]);
+        gl.uniform3fv(uLocs.uClipNormal, norm);
+        gl.uniform1f(uLocs.uClipCoord, clipCoordMm);
+      }
+
+      const showTop = document.getElementById('chkShowTop').checked;
+      const showBot = document.getElementById('chkShowBot').checked;
+      const xrayTop = document.getElementById('chkXrayTop').checked;
+      const showSweep = document.getElementById('chkShowSweep').checked;
+
+      const items = getGpuParts(currentSceneKey);
+      const transparentQueue = [];
+
+      // Pass 1: Opaque solids (two-sided so section cuts show interior cross-section walls)
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.disable(gl.CULL_FACE);
+
+      for (const it of items) {
+        const role = it.meta.role;
+        if (role === 'top_shell' && !showTop) continue;
+        if (role === 'bottom_shell' && !showBot) continue;
+        if (role === 'plug_sweep' && !showSweep) continue;
+
+        const expZ = (it.meta.explode_z || 0.0) * explodeMm;
+        const col = it.meta.color.slice();
+        if (role === 'top_shell' && xrayTop) {
+          col[3] = 0.28;
+          transparentQueue.push({ it, col, expZ, isClash: false });
+          continue;
+        }
+        if (col[3] < 0.98) {
+          transparentQueue.push({ it, col, expZ, isClash: false });
+          continue;
+        }
+        drawPart(it, col, expZ, role === 'clash');
+      }
+
+      // Pass 2: Two-pass back-then-front blended translucent solids (artifact-free X-Ray & Plug Sweep)
+      if (transparentQueue.length > 0) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.enable(gl.CULL_FACE);
+        for (const t of transparentQueue) {
+          gl.cullFace(gl.FRONT);
+          drawPart(t.it, t.col, t.expZ, t.isClash);
+          gl.cullFace(gl.BACK);
+          drawPart(t.it, t.col, t.expZ, t.isClash);
+        }
+        gl.disable(gl.CULL_FACE);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    initGL();
+    if (window.MECHPCB_3D_SCENES) {
+      selectScene('case02', false);
+      requestAnimationFrame(renderLoop);
     }
   </script>
 </body>

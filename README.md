@@ -2,7 +2,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **参赛赛道**：AI Agent 赛道（Agent + 跨模型通用 Skill + 确定性机电协同求解内核）  
+> **参赛赛道**：AI Agent 赛道（**MCP Server + 跨模型通用 Skill 双模智能体架构** + 确定性机电协同求解内核）  
 > **立项名称**：`MechPCB板壳三维零干涉协同智能体`（当前版本：`v0.3.0`）  
 > **核心理念**：用 **OpenCASCADE 精确三维实体布尔求交 (`volume == 0.0000 mm³`)** 替代大模型“肉眼盲猜三维坐标”，打通从 **嘉立创 EDA 专业版原生 CLI (`lceda-pro` v4.1.70+，实测 `v4.1.126`) + `.eprj3` 工程** 到 **可制造 3D 结构外壳生成、装配死穴诊断、反向驱动 EDA 局部推挤改板/立创现货矮封装替换（Surgical ECO + `.epcb2` 事务级自动回滚）、完整原生 `.epcb2` 3D 外壳图元回填（`TPcbShell` + `TPcbBoss` + `TPcbCrease` + `TPcbShellEntity`）及双平台量产包（PCB/SMT + 三维猴 3D打印克重成本核算）** 的端到端自动化闭环。
 
@@ -57,7 +57,7 @@ uv sync
 # 检查嘉立创 lceda-pro CLI 桥接状态与 OpenCASCADE 内核版本
 uv run mechpcb doctor
 
-# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、限高天窗/矮封装消解、原生 .epcb2 图元合成及 7 大真板案例回归单测 (22 项)
+# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、限高天窗/矮封装消解、MCP 协议、WebGL 网格及 7 大真板回归单测 (25 项)
 uv run pytest -v
 ```
 
@@ -93,6 +93,22 @@ uv run mechpcb solve-eco --project "<path/to/eprj3_dir>" --ir "<out_dir>/mecad_i
 
 # 步骤 5：独立导出嘉立创 PCB/SMT 制造包 (Gerber + BOM + CPL) 与 .epcb2 3D 外壳回填
 uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_dir>" --ir "<out_dir>/mecad_ir.json" --mcad-manifest "<out_dir>/mcad/mcad_manifest.json"
+
+# 步骤 6：重新生成离线 WebGL2 交互式三维爆炸/动态剖切看板网格包 (docs/mechpcb_3d_meshes.js)
+uv run mechpcb build-dashboard
+```
+
+### 4.3 标准 MCP Server 原生接入（支持 Claude Code / Cursor / Google Antigravity / Trae / 豆包工作 / 嘉立创 Agent）
+除通过 `SKILL.md` 调用命令行外，大模型宿主可直接挂载 `mechpcb mcp` 标准 JSON-RPC 2.0 `stdio` 服务（共暴露 `mechpcb_doctor`、`mechpcb_extract_ir`、`mechpcb_diagnose_feasibility_and_traps`、`mechpcb_generate_enclosure`、`mechpcb_check_3d_collision`、`mechpcb_apply_surgical_eco`、`mechpcb_pack_and_backfill`、`mechpcb_run_closed_loop_pipeline` 8 个细粒度工具，运行 `uv run mechpcb mcp --print-config` 可一键输出本机配置）：
+```json
+{
+  "mcpServers": {
+    "mechpcb-studio": {
+      "command": "uv",
+      "args": ["--directory", "D:/jlc-contest/03-mechpcb-studio", "run", "mechpcb", "mcp"]
+    }
+  }
+}
 ```
 
 ---
@@ -105,7 +121,7 @@ uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_
 
 | 闭环前：过 `MH3` 螺柱三维剖切（`C2` 穿模 `0.7755 mm³`） | 闭环后：反向 ECO 改板后同一剖面（净空达标，`0.0000 mm³`） |
 | :---: | :---: |
-| ![Section Before ECO](./examples/case01_555_breathing/renders/3d_section_mh3_before_eco.png) | ![Section After ECO](./examples/case01_555_breathing/renders/3d_section_mh3_after_eco.png) |
+| ![Section Before ECO](./examples/case01_555_breathing/renders/3d_section_mh3_c2_before_eco.png) | ![Section After ECO](./examples/case01_555_breathing/renders/3d_section_mh3_c2_after_eco.png) |
 
 ---
 
@@ -157,7 +173,7 @@ uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_
 
 ## 7. 跨会话 / 跨 AI Agent 接力与演示索引
 
-- **交互式三维零干涉可视化核验总览面板（浏览器即开）**：[`docs/MECHPCB_DASHBOARD.html`](./docs/MECHPCB_DASHBOARD.html)
+- **免安装离线 WebGL2 交互式三维装配/爆炸/动态剖切工作台（双击 HTML 即开，支持鼠标 360° 旋转、爆炸滑块、X/Y/Z 实时剖切与改板前后红色穿模体积一键切换）**：[`docs/MECHPCB_DASHBOARD.html`](./docs/MECHPCB_DASHBOARD.html)
 - **赛事演示视频 4 幕分镜脚本与可视窗口一键启动器**：[`docs/DEMO_VIDEO_SCRIPT.md`](./docs/DEMO_VIDEO_SCRIPT.md) | [`scripts/open_demo_in_lceda.py`](./scripts/open_demo_in_lceda.py)
 - **项目当前状态、架构全景与 M4 下一步行动指南**：[`docs/HANDOFF_STATUS.md`](./docs/HANDOFF_STATUS.md)
 - **多模型横向兼容性评测矩阵与复制即用评测 Prompt**：[`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)

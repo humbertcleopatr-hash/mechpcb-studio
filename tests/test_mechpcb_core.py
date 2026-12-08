@@ -8,6 +8,7 @@ assembly trap diagnostics, Z-stackup impossibility proofs, and saved STEP zero-i
 from __future__ import annotations
 
 from pathlib import Path
+import io
 import json
 import pytest
 from build123d import Align, Box, Location
@@ -18,7 +19,9 @@ from mechpcb.ecad_bridge import _classify_component, _estimate_power_mw, _parse_
 from mechpcb.eval_harness import normalize_vendor_slug
 from mechpcb.interference_solver import _safe_intersect_volume, evaluate_interferences
 from mechpcb.mcad_generator import build_enclosure_solids, estimate_sanweihou_print_cost, generate_enclosure, is_keyswitch_socket
+from mechpcb.mcp_server import _read_next_message, _write_message, build_mcp_client_config, handle_jsonrpc_message
 from mechpcb.schema import BoardOutlineSpec, ComponentSpec, EnclosureParams, MecadIR, MountingHoleSpec, Transform2DTo3D
+from mechpcb.webgl_exporter import export_ir_scene_to_webgl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -423,3 +426,91 @@ def test_sanweihou_3d_printing_mass_and_cost_estimator() -> None:
     assert est["sla_9600_resin_mass_g"] == pytest.approx(26.31)
     assert est["sls_pa12_nylon_mass_g"] == pytest.approx(22.52)
     assert est["estimated_sla_cost_cny"] >= 10.0
+
+
+def test_mcp_server_jsonrpc_lifecycle_and_diagnostics_tool(tmp_path: Path) -> None:
+    init_resp = handle_jsonrpc_message(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
+    )
+    assert init_resp is not None
+    assert init_resp["result"]["serverInfo"]["name"] == "mechpcb-studio"
+    assert "tools" in init_resp["result"]["capabilities"]
+
+    # Notifications without `id` must return None
+    assert handle_jsonrpc_message({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+
+    list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    assert list_resp is not None
+    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert {
+        "mechpcb_doctor",
+        "mechpcb_extract_ir",
+        "mechpcb_diagnose_feasibility_and_traps",
+        "mechpcb_generate_enclosure",
+        "mechpcb_check_3d_collision",
+        "mechpcb_apply_surgical_eco",
+        "mechpcb_pack_and_backfill",
+        "mechpcb_run_closed_loop_pipeline",
+    } == tool_names
+
+    # Test real MCP tool execution on `mechpcb_diagnose_feasibility_and_traps`
+    ir = _sample_ir(thermal_vents=False, usbc_inset_mm=4.20)
+    ir_file = tmp_path / "sample_ir.json"
+    ir.save(ir_file)
+
+    call_resp = handle_jsonrpc_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "mechpcb_diagnose_feasibility_and_traps",
+                "arguments": {
+                    "ir_path": ir_file.as_posix(),
+                    "max_external_height_mm": 6.0,
+                    "forbid_cutout": True,
+                    "forbid_part_swap": True,
+                },
+            },
+        }
+    )
+    assert call_resp is not None
+    assert call_resp["result"]["isError"] is False
+    parsed = json.loads(call_resp["result"]["content"][0]["text"])
+    assert parsed["ok"] is True
+    assert parsed["feasibility"]["feasible"] is False
+    assert parsed["feasibility"]["status"] == "REJECTED_PHYSICAL_IMPOSSIBILITY"
+    assert parsed["trap_count"] >= 2
+
+    cfg = build_mcp_client_config(REPO_ROOT)
+    assert "mechpcb-studio" in cfg["mcpServers"]
+
+
+def test_mcp_stdio_newline_and_content_length_framing() -> None:
+    buf = io.BytesIO()
+    sample = {"jsonrpc": "2.0", "id": 7, "result": {"ok": True}}
+    _write_message(buf, sample, framed=False)
+    _write_message(buf, sample, framed=True)
+    buf.seek(0)
+
+    msg1, f1 = _read_next_message(buf)
+    msg2, f2 = _read_next_message(buf)
+    msg3, _ = _read_next_message(buf)
+    assert (msg1, f1) == (sample, False)
+    assert (msg2, f2) == (sample, True)
+    assert msg3 is None
+
+
+def test_webgl_exporter_tessellates_brep_and_collision_volumes() -> None:
+    ir_clash = MecadIR.load(REPO_ROOT / "examples/case01_555_breathing/iter0_initial/mecad_ir.json")
+    mcad_0 = REPO_ROOT / "examples/case01_555_breathing/iter0_initial/mcad"
+    sc_before = export_ir_scene_to_webgl(ir_clash, mcad_0, highlight_collisions=True)
+    assert sc_before["has_clash"] is True
+    roles_before = {p["role"] for p in sc_before["parts"]}
+    assert {"bottom_shell", "top_shell", "pcb", "components", "plug_sweep", "clash"}.issubset(roles_before)
+
+    ir_clean = MecadIR.load(REPO_ROOT / "examples/case01_555_breathing/iter1_eco_resolved/mecad_ir.json")
+    mcad_1 = REPO_ROOT / "examples/case01_555_breathing/iter1_eco_resolved/mcad"
+    sc_after = export_ir_scene_to_webgl(ir_clean, mcad_1, highlight_collisions=True)
+    assert sc_after["has_clash"] is False
+    assert "clash" not in {p["role"] for p in sc_after["parts"]}
