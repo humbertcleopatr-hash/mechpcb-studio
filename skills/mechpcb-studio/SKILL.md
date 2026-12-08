@@ -60,7 +60,11 @@ uv run mechpcb eval-vendor \
   --host "<AgentHostName>"
 ```
 
-Individual modular subcommands (`extract`, `generate-shell`, `check-collision`, `solve-eco`, `pack-manufacture`, `backfill-shell`) can also be invoked independently for step-by-step inspection.
+Individual modular subcommands (`extract`, `generate-shell`, `check-collision`, `solve-eco`, `pack-manufacture`, `build-dashboard`, `mcp`) can also be invoked independently for step-by-step inspection.
+
+## Dual-Mode MCP Server Integration (`mechpcb mcp`)
+
+Agent hosts supporting the Model Context Protocol (Claude Code, Cursor, Google Antigravity, Trae, Doubao Work, JLCEDA Agent) can also connect directly via `stdio` JSON-RPC 2.0 (`uv run mechpcb mcp --print-config` prints the host config) to call fine-grained reasoning tools: `mechpcb_doctor`, `mechpcb_extract_ir`, `mechpcb_diagnose_feasibility_and_traps`, `mechpcb_generate_enclosure`, `mechpcb_check_3d_collision`, `mechpcb_apply_surgical_eco`, `mechpcb_pack_and_backfill`, and `mechpcb_run_closed_loop_pipeline`.
 
 ## Benchmark Test Suite (For Multi-Model Compatibility Verification)
 

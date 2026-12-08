@@ -92,6 +92,26 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--keep-binaries", action="store_true", help="Retain intermediate _work CAD/Gerber binaries")
     p_eval.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
+    p_mcp = sub.add_parser(
+        "mcp",
+        help="Run standard Model Context Protocol (MCP) JSON-RPC 2.0 stdio server for AI Agent hosts",
+    )
+    p_mcp.add_argument(
+        "--print-config",
+        action="store_true",
+        help="Print ready-to-paste mcpServers JSON configuration snippet and exit",
+    )
+
+    p_dash = sub.add_parser(
+        "build-dashboard",
+        help="Tessellate verified OpenCASCADE B-rep cases into offline WebGL 3D mesh bundle for MECHPCB_DASHBOARD.html",
+    )
+    p_dash.add_argument(
+        "--out",
+        default=None,
+        help="Output JS bundle path (defaults to docs/mechpcb_3d_meshes.js)",
+    )
+
     return parser
 
 
@@ -222,6 +242,21 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if result.get("ok") else 1
+
+    if args.command == "mcp":
+        from mechpcb.mcp_server import build_mcp_client_config, serve_stdio
+
+        if args.print_config:
+            print(json.dumps(build_mcp_client_config(), indent=2, ensure_ascii=False))
+            return 0
+        return serve_stdio()
+
+    if args.command == "build-dashboard":
+        from mechpcb.webgl_exporter import build_dashboard_mesh_bundle
+
+        info = build_dashboard_mesh_bundle(out_js_path=args.out)
+        print(json.dumps({"ok": True, **info}, indent=2, ensure_ascii=False))
+        return 0
 
     parser.print_help()
     return 1
