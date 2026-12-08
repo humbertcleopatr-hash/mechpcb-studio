@@ -1,0 +1,39 @@
+name: MechPCB Studio OpenCASCADE 3D Geometry CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest-opencascade:
+    name: OpenCASCADE B-Rep & Trap Suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install X11/OpenGL runtime libraries for OpenCASCADE (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1 fontconfig
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --dev
+
+      - name: Run OpenCASCADE 3D B-rep, native .epcb2 synthesis & benchmark verification suite
+        run: uv run pytest -v

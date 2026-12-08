@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MechPCB Studio v0.2.0 — 板壳机电三维零干涉闭环核验总览</title>
+  <title>MechPCB Studio v0.3.0 — 板壳机电三维零干涉闭环核验总览</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -145,11 +145,11 @@
   <header>
     <div>
       <span class="tag">#嘉立创EDA AI生态热身赛 · AI Agent 赛道</span>
-      <h1>MechPCB Studio v0.2.0 — 板壳机电三维零干涉闭环协同智能体</h1>
-      <p class="sub">嘉立创 EDA 专业版原生 CLI (<code>lceda-pro v4.1.105</code> + <code>.eprj3</code>) × OpenCASCADE 三维 B-rep 布尔几何内核 (<code>build123d 0.13.0</code>)</p>
+      <h1>MechPCB Studio v0.3.0 — 板壳机电三维零干涉闭环协同智能体</h1>
+      <p class="sub">嘉立创 EDA 专业版原生 CLI (<code>lceda-pro v4.1.126</code> + <code>.eprj3</code>) × OpenCASCADE 三维 B-rep 布尔几何内核 (<code>build123d 0.13.0</code>)</p>
     </div>
     <div style="text-align:right">
-      <div class="tag" style="background:rgba(34,197,94,0.15);color:#22c55e;border-color:rgba(34,197,94,0.4)">4 / 4 验收场景全绿通过</div>
+      <div class="tag" style="background:rgba(34,197,94,0.15);color:#22c55e;border-color:rgba(34,197,94,0.4)">4 大官方验收场景 + 4 大真实开源真板全绿</div>
       <p class="sub" style="margin-top:6px">GitHub: <code>humbertcleopatr-hash/mechpcb-studio</code></p>
     </div>
   </header>
@@ -161,9 +161,9 @@
       <div class="note">含上下壳止口、基板、全量器件与线材插拔扫掠</div>
     </div>
     <div class="kpi">
-      <div class="label">嘉立创客户端原生物理 DRC 违例</div>
+      <div class="label">嘉立创客户端原生 ERC / DRC 违例</div>
       <div class="val">0 项</div>
-      <div class="note">局部增量拆重连 + 自动重灌底层 GND 覆铜</div>
+      <div class="note">sch_Drc + pcb_Drc 双核验 + .epcb2 事务级回滚保护</div>
     </div>
     <div class="kpi">
       <div class="label">2D(mil) ↔ 3D(STEP mm) 坐标校准精度</div>
@@ -182,6 +182,7 @@
     <button class="tab-btn" onclick="showTab('c1', this)">案例 1（正常样例 2）：螺柱三维碰撞 → 反向改 PCB</button>
     <button class="tab-btn" onclick="showTab('c3a', this)">案例 3A（异常样例 1）：3 类装配死穴自动修复</button>
     <button class="tab-btn" onclick="showTab('c3b', this)">案例 3B（异常样例 2）：违反物理极限数学拦截</button>
+    <button class="tab-btn" onclick="showTab('oshw', this)">泛化基准：4 大立创开源复杂真板（4层295器件）</button>
   </div>
 
   <div id="c2" class="section active">
@@ -250,6 +251,34 @@
           <tr><td><code>Plan C</code></td><td>不改板不破壳最小合法全封闭壳高</td><td><code>14.80 mm</code> (CNC: <code>11.20 mm</code>)</td><td>维持原器件与全封闭顶盖不变，放宽整机外高上限至物理可行下界</td></tr>
         </tbody>
       </table>
+    </div>
+  </div>
+
+  <div id="oshw" class="section">
+    <div class="card">
+      <h2 style="margin-top:0">真实开源硬件泛化基准集：4 个立创开源广场 / GitHub 复杂多层真板一次零干涉闭环</h2>
+      <p class="sub">直接拉取未经人工清洗的第三方开源工程（从双面贴装紧凑 ESP32-C3 终端、18° 倾角凯华热插拔机械小键盘，到官方标杆 4 层 295 器件 32×8 LED 点阵胸牌），全自动提取异形圆角板框、生成外壳、通过 OpenCASCADE <code>0.0000 mm³</code> 布尔门禁并向 <code>.epcb2</code> 合成 7–17 个原生 3D 外壳/螺柱/侧壁开孔图元：</p>
+      <table>
+        <thead>
+          <tr><th>开源工程名称</th><th>层数 / 物理器件数</th><th>壳体拓扑</th><th>三维总干涉体积</th><th>原生 .epcb2 3D 图元</th><th>三维猴 9600 树脂克重/估价</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>prompt-badge-4layer</code>（官方标杆 LED 胸牌）</td><td><code>4 层</code> / <strong>295 颗</strong></td><td><code>standard (snap_fit)</code></td><td><span class="badge-green"><strong>0.0000 mm³</strong></span></td><td><code>7 个</code> (<code>521 KB</code> STEP)</td><td><code>29.6 g (≈ ¥17.8)</code></td></tr>
+          <tr><td><code>minekey-keypad</code>（热插拔机械小键盘）</td><td><code>4 层</code> / <strong>59 颗</strong></td><td><code>desktop_tilt (18°)</code></td><td><span class="badge-green"><strong>0.0000 mm³</strong></span></td><td><code>17 个</code> (<code>1212 KB</code> STEP)</td><td><code>43.6 g (≈ ¥26.1)</code></td></tr>
+          <tr><td><code>focus-bar-timer</code>（桌面进度条定时器）</td><td><code>2 层</code> / <strong>61 颗</strong></td><td><code>desktop_tilt (25°)</code></td><td><span class="badge-green"><strong>0.0000 mm³</strong></span></td><td><code>10 个</code> (<code>743 KB</code> STEP)</td><td><code>23.4 g (≈ ¥14.0)</code></td></tr>
+          <tr><td><code>buddy-esp32c3</code>（ESP32-C3 智能终端）</td><td><code>2 层</code> / <strong>9 颗</strong></td><td><code>standard (snap_fit)</code></td><td><span class="badge-green"><strong>0.0000 mm³</strong></span></td><td><code>9 个</code> (<code>619 KB</code> STEP)</td><td><code>11.7 g (≈ ¥10.0)</code></td></tr>
+        </tbody>
+      </table>
+      <div class="grid-2">
+        <div class="img-box">
+          <img src="../examples/oshwhub_real_world_showcase/renders/oshw04_badge_assembled.png" alt="Prompt Badge Assembled" />
+          <div class="caption"><span class="badge-green">PASS (0.0000 mm³)</span> · 官方标杆 4 层 295 器件 PROMPT BADGE（自动 32×8 LED 点阵大视窗 + 侧按键孔）</div>
+        </div>
+        <div class="img-box">
+          <img src="../examples/oshwhub_real_world_showcase/renders/oshw01_minekey_exploded.png" alt="MineKey Exploded" />
+          <div class="caption"><span class="badge-green">PASS (0.0000 mm³)</span> · MineKey 4 层机械小键盘（18° 倾角底座 + 11×凯华轴孔 + EC11 编码器孔）</div>
+        </div>
+      </div>
     </div>
   </div>
 

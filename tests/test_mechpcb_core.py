@@ -8,14 +8,16 @@ assembly trap diagnostics, Z-stackup impossibility proofs, and saved STEP zero-i
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import pytest
+from build123d import Align, Box, Location
 
-from mechpcb.deliverable_packager import _decode_jlc_csv_bytes
+from mechpcb.deliverable_packager import _decode_jlc_csv_bytes, synthesize_native_shell_records_into_epcb2
 from mechpcb.diagnostics import check_physical_feasibility, diagnose_assembly_traps
-from mechpcb.ecad_bridge import _classify_component, _estimate_power_mw, _parse_polyline_bbox_mil
+from mechpcb.ecad_bridge import _classify_component, _estimate_power_mw, _parse_polyline_bbox_mil, _transform_fp_bbox_mil
 from mechpcb.eval_harness import normalize_vendor_slug
 from mechpcb.interference_solver import _safe_intersect_volume, evaluate_interferences
-from mechpcb.mcad_generator import build_enclosure_solids
+from mechpcb.mcad_generator import build_enclosure_solids, estimate_sanweihou_print_cost, generate_enclosure, is_keyswitch_socket
 from mechpcb.schema import BoardOutlineSpec, ComponentSpec, EnclosureParams, MecadIR, MountingHoleSpec, Transform2DTo3D
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -251,6 +253,7 @@ def test_archived_benchmark_cases_zero_3d_interference(ir_rel: str, mcad_rel: st
     ir_path = REPO_ROOT / ir_rel
     mcad_dir = REPO_ROOT / mcad_rel
     ir = MecadIR.load(ir_path)
+    assert ir.transform.rms_error_mm < 0.05
     # Rebind relative STEP path so test passes on any machine / GitHub Actions runner
     local_step = ir_path.parent / "PCB.step"
     ir.step_path = local_step.as_posix()
@@ -258,3 +261,165 @@ def test_archived_benchmark_cases_zero_3d_interference(ir_rel: str, mcad_rel: st
     assert report["zero_interference_pass"] is True
     assert report["total_interference_mm3"] == 0.0
     assert report["plug_corridor_blocked"] is False
+
+
+def test_asymmetric_rotated_footprint_transform_and_keyswitch_detection() -> None:
+    # Pin-1 at (0,0), asymmetric module extending [0, 400] x [0, 200] mil rotated 90 deg CCW -> [-200, 0] x [0, 400]
+    rcx, rcy, sx, sy = _transform_fp_bbox_mil(0.0, 0.0, 400.0, 200.0, 90.0)
+    assert rcx == pytest.approx(-100.0, abs=1e-3)
+    assert rcy == pytest.approx(200.0, abs=1e-3)
+    assert sx == pytest.approx(200.0, abs=1e-3)
+    assert sy == pytest.approx(400.0, abs=1e-3)
+
+    mx_comp = ComponentSpec(
+        designator="KEY1",
+        primitive_id="id_k1",
+        package="KEY-SMD_轴座-凯华热插拔",
+        value="Kailh_Hotswap",
+        category="button",
+        layer="top",
+        x_mm=25.0,
+        y_mm=18.0,
+        step_x_mm=25.0,
+        step_y_mm=18.0,
+        rotation_deg=0.0,
+        body_width_mm=15.0,
+        body_length_mm=15.0,
+        height_mm=5.0,
+        bbox_min_mm=[17.5, 10.5, 1.6],
+        bbox_max_mm=[32.5, 25.5, 6.6],
+    )
+    assert is_keyswitch_socket(mx_comp) is True
+
+
+def test_tight_max_height_skylight_cutout_zero_interference() -> None:
+    # 12.2mm target height (< 14.80mm closed DFM floor), cutouts allowed -> auto-cuts skylight over 6.5mm J2
+    ir = _sample_ir(max_ext_h_mm=12.2, forbid_cutout=False, forbid_part_swap=True)
+    feas = check_physical_feasibility(ir)
+    assert feas["feasible"] is True
+    assert feas["status"] == "WARNING_TIGHT_STACKUP"
+
+    built = build_enclosure_solids(ir)
+    assert built["stackup"]["skylight_cutouts"] >= 1
+    top_shell = built["top_shell"]
+    assert top_shell.is_valid
+    j2 = next(c for c in ir.components if c.designator == "J2")
+    j2_box = Box(
+        j2.bbox_max_mm[0] - j2.bbox_min_mm[0],
+        j2.bbox_max_mm[1] - j2.bbox_min_mm[1],
+        j2.bbox_max_mm[2] - j2.bbox_min_mm[2],
+        align=(Align.MIN, Align.MIN, Align.MIN),
+    ).move(Location((j2.bbox_min_mm[0], j2.bbox_min_mm[1], j2.bbox_min_mm[2])))
+    assert _safe_intersect_volume(top_shell, j2_box) == 0.0
+
+
+def test_tight_max_height_forbid_cutout_proposes_lcsc_low_profile_swap(tmp_path: Path) -> None:
+    # Unlock J2 & SW1, require sealed top shell (`forbid_cutout=True`) at 10.5mm height (`forbid_part_swap=False`)
+    ir = _sample_ir(max_ext_h_mm=10.5, forbid_cutout=True, forbid_part_swap=False)
+    for c in ir.components:
+        if c.designator == "J2":
+            c.locked = False
+    feas = check_physical_feasibility(ir)
+    assert feas["feasible"] is True
+
+    mcad_dir = tmp_path / "mcad_iter0"
+    generate_enclosure(ir, mcad_dir)
+    rep = evaluate_interferences(ir, mcad_dir)
+    swap_actions = {
+        cc["designator"]: cc for cc in rep["colliding_components"] if cc.get("remediation_action") == "pcb_low_profile_part_swap"
+    }
+    assert "J2" in swap_actions
+    assert swap_actions["J2"]["recommended_low_profile_swap"]["swap_lcsc_part"] == "C2939390"
+    assert swap_actions["J2"]["recommended_low_profile_swap"]["swap_height_mm"] == pytest.approx(2.0)
+
+
+def test_mcad_boss_dcut_fallback_clears_locked_corner_collision() -> None:
+    ir = _sample_ir()
+    # Inject a locked corner capacitor overlapping MH3 (45.5, 31.5) top clamp collar
+    c_lock = ComponentSpec(
+        designator="C_LOCK",
+        primitive_id="id_clock",
+        package="C0805",
+        value="10uF",
+        category="capacitor",
+        layer="top",
+        x_mm=43.2,
+        y_mm=31.5,
+        step_x_mm=43.2,
+        step_y_mm=31.5,
+        rotation_deg=0.0,
+        body_width_mm=2.2,
+        body_length_mm=1.4,
+        height_mm=1.25,
+        bbox_min_mm=[42.1, 30.8, 1.6],
+        bbox_max_mm=[44.3, 32.2, 2.85],
+        locked=True,
+    )
+    ir.components.append(c_lock)
+    c_box = Box(2.2, 1.4, 1.25, align=(Align.MIN, Align.MIN, Align.MIN)).move(Location((42.1, 30.8, 1.6)))
+
+    built_before = build_enclosure_solids(ir)
+    assert _safe_intersect_volume(built_before["top_shell"], c_box) > 0.1
+
+    ir.enclosure_params.boss_dcut_keepout_targets = ["C_LOCK"]
+    built_after = build_enclosure_solids(ir)
+    assert built_after["top_shell"].is_valid
+    assert built_after["bottom_shell"].is_valid
+    assert built_after["stackup"]["boss_dcut_reliefs"] == 1
+    assert _safe_intersect_volume(built_after["top_shell"], c_box) == 0.0
+
+
+def test_native_epcb2_3d_shell_primitive_synthesis_and_pipe_invariant(tmp_path: Path) -> None:
+    ir = _sample_ir(topology="flange_mount")
+    mcad_dir = tmp_path / "mcad"
+    manifest = generate_enclosure(ir, mcad_dir)
+
+    epcb2 = tmp_path / "PCB1.epcb2"
+    seed_lines = [
+        '{"type":"DOCHEAD","docType":"PCB","version":"2"}||{"canvas":{}}|',
+        '{"type":"POLY","ticket":12,"id":"e1"}||{"layerId":11,"path":[["R",0,1417.32,1968.5,1417.32,0,118.11]]}',
+    ]
+    epcb2.write_text("\n".join(seed_lines), encoding="utf-8")
+
+    meta1 = synthesize_native_shell_records_into_epcb2(epcb2, ir, manifest)
+    assert meta1["synthesized_shell_primitives"] >= 14
+    out_lines1 = epcb2.read_text(encoding="utf-8").splitlines()
+    # Every line except the very last line must end with `|`
+    assert all(ln.endswith("|") for ln in out_lines1[:-1])
+    assert not out_lines1[-1].endswith("|")
+
+    rec_types = {json.loads(ln.split("||")[0])["type"] for ln in out_lines1}
+    assert {"SHELL", "BOSS", "CREASE", "SHELL_ENTITY"}.issubset(rec_types)
+
+    # Idempotency check: re-running replaces previous shell records without growing line count
+    meta2 = synthesize_native_shell_records_into_epcb2(epcb2, ir, manifest)
+    out_lines2 = epcb2.read_text(encoding="utf-8").splitlines()
+    assert len(out_lines2) == len(out_lines1)
+    assert meta2["shell_record_id"] == meta1["shell_record_id"]
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "prompt-badge-4layer",
+        "minekey-keypad",
+        "focus-bar-timer",
+        "buddy-esp32c3",
+    ],
+)
+def test_oshwhub_real_world_showcase_zero_3d_interference(slug: str) -> None:
+    case_dir = REPO_ROOT / "examples" / "oshwhub_real_world_showcase" / slug
+    ir = MecadIR.load(case_dir / "mecad_ir.json")
+    ir.step_path = (case_dir / "PCB.step").as_posix()
+    report = evaluate_interferences(ir, case_dir / "mcad")
+    assert report["zero_interference_pass"] is True
+    assert report["total_interference_mm3"] == 0.0
+    assert report["plug_corridor_blocked"] is False
+
+
+def test_sanweihou_3d_printing_mass_and_cost_estimator() -> None:
+    est = estimate_sanweihou_print_cost(12500.0, 9800.0)
+    assert est["total_volume_cm3"] == pytest.approx(22.30)
+    assert est["sla_9600_resin_mass_g"] == pytest.approx(26.31)
+    assert est["sls_pa12_nylon_mass_g"] == pytest.approx(22.52)
+    assert est["estimated_sla_cost_cny"] >= 10.0

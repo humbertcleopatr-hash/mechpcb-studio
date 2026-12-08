@@ -3,8 +3,8 @@
 `#嘉立创EDA AI生态热身赛`
 
 > **参赛赛道**：AI Agent 赛道（Agent + 跨模型通用 Skill + 确定性机电协同求解内核）  
-> **立项名称**：`MechPCB板壳三维零干涉协同智能体`（当前版本：`v0.2.0`）  
-> **核心理念**：用 **OpenCASCADE 精确三维实体布尔求交 (`volume == 0.0000 mm³`)** 替代大模型“肉眼盲猜三维坐标”，打通从 **嘉立创 EDA 专业版原生 CLI (`lceda-pro` v4.1.70+) + `.eprj3` 工程** 到 **可制造 3D 结构外壳生成、装配死穴诊断、反向驱动 EDA 局部推挤改板重布线（Surgical ECO）及双平台量产包（PCB/SMT + 三维猴 3D打印/CNC）** 的端到端自动化闭环。
+> **立项名称**：`MechPCB板壳三维零干涉协同智能体`（当前版本：`v0.3.0`）  
+> **核心理念**：用 **OpenCASCADE 精确三维实体布尔求交 (`volume == 0.0000 mm³`)** 替代大模型“肉眼盲猜三维坐标”，打通从 **嘉立创 EDA 专业版原生 CLI (`lceda-pro` v4.1.70+，实测 `v4.1.126`) + `.eprj3` 工程** 到 **可制造 3D 结构外壳生成、装配死穴诊断、反向驱动 EDA 局部推挤改板/立创现货矮封装替换（Surgical ECO + `.epcb2` 事务级自动回滚）、完整原生 `.epcb2` 3D 外壳图元回填（`TPcbShell` + `TPcbBoss` + `TPcbCrease` + `TPcbShellEntity`）及双平台量产包（PCB/SMT + 三维猴 3D打印克重成本核算）** 的端到端自动化闭环。
 
 ---
 
@@ -16,7 +16,7 @@
 3. **贴边孔与密封积热死穴**：安装孔距板边不足螺柱半径导致壁厚穿破；板载线性充电/LDO 功率芯片处于全封闭壳体无对流散热通道。
 4. **跨软件手工返工繁琐**：每次结构缩体或避让微调，都需要在 EDA 与 3D CAD 之间反复手工挪元件、拆线重连、重新导出 STEP 核对。
 
-**MechPCB Studio (`v0.2.0`)** 将嘉立创官方原生 `lceda-pro` CLI 与 Python `build123d`（OpenCASCADE 工业级 B-rep 几何内核）深度耦合，实现**板壳一体生成 → 三维布尔碰撞与插拔通道核验 → 装配死穴诊断 → 反向驱动嘉立创 EDA 增量推挤改板重布线 → 双平台下单生产包与 `.epcb2` 3D 外壳回填**的全自动闭环。
+**MechPCB Studio (`v0.3.0`)** 将嘉立创官方原生 `lceda-pro` CLI 与 Python `build123d`（OpenCASCADE 工业级 B-rep 几何内核）深度耦合，实现**板壳一体生成 → 三维布尔碰撞与插拔通道核验 → 装配死穴与限高冲突双向消解（天窗/矮封装替换/事务回滚兜底） → 反向驱动嘉立创 EDA 增量改板重布线（`sch_Drc=0` & `pcb_Drc=0`） → 双平台下单生产包、三维猴耗材估价与 `.epcb2` 完整原生 3D 外壳图元回填**的全自动闭环。
 
 ---
 
@@ -44,7 +44,7 @@ flowchart TD
 ## 3. 环境要求与快速安装
 
 ### 3.1 前置依赖
-- **嘉立创 EDA 专业版桌面客户端**：`v4.1.70+`（实测验证版本：`v4.1.105.0339a6cd`，确保客户端已启动以便官方 `lceda-pro` CLI 桥接通信；**纯血调用官方原生 CLI，绝不依赖旧网页扩展或第三方非官方网关**）
+- **嘉立创 EDA 专业版桌面客户端**：`v4.1.70+`（实测验证版本：`v4.1.105` / `v4.1.126`，确保客户端已安装以便官方 `lceda-pro` CLI 桥接通信；**纯血调用官方原生 CLI，绝不依赖旧网页扩展或第三方非官方网关**）
 - **Python 环境**：Python `3.11+` / `3.12`（推荐使用 `uv` 管理虚拟环境）
 - **路径规范**：`.eprj3` 工程所在路径请使用纯英文无空格路径
 
@@ -57,7 +57,7 @@ uv sync
 # 检查嘉立创 lceda-pro CLI 桥接状态与 OpenCASCADE 内核版本
 uv run mechpcb doctor
 
-# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、死穴诊断与三大归档案例自动化回归单测 (12 项)
+# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、限高天窗/矮封装消解、原生 .epcb2 图元合成及 7 大真板案例回归单测 (22 项)
 uv run pytest -v
 ```
 
@@ -133,15 +133,25 @@ uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_
 
 ---
 
+### 扩展泛化基准集：4 个立创开源硬件平台 / GitHub 真实复杂多层开源工程零干涉实测（最高 4 层 295 器件）
+- **工程目录与总报告**：[`examples/oshwhub_real_world_showcase/README.md`](./examples/oshwhub_real_world_showcase/README.md)
+- **泛化实测覆盖**：直接拉取未经手工改动的 4 个真实开源硬件工程——**① 官方教程标杆 4 层 295 器件 `PROMPT BADGE` 32×8 LED 点阵胸牌**、**② `MineKey` 4 层 59 器件 `18°` 倾角热插拔机械小键盘（11 颗凯华轴座 + EC11 编码器）**、**③ `FocusBarTimer` 61 器件 `25°` 倾角进度条定时器**、**④ `Buddy ESP32-C3` 双面贴装智能终端**；全部一次达成 **`0.0000 mm³` 三维零干涉**，并向 `.epcb2` 自动合成 `7–17` 个嘉立创原生 3D 外壳/螺柱/侧开孔图元及三维猴 9600 树脂克重估价！
+
+| 官方标杆 4 层 295 器件 `PROMPT BADGE` 整机闭合态 (`0.0000 mm³`) | `MineKey` 机械小键盘 `18°` 倾角 + 11 轴孔 + EC11 爆炸图 (`0.0000 mm³`) |
+| :---: | :---: |
+| ![Prompt Badge Assembled](./examples/oshwhub_real_world_showcase/renders/oshw04_badge_assembled.png) | ![MineKey Exploded](./examples/oshwhub_real_world_showcase/renders/oshw01_minekey_exploded.png) |
+
+---
+
 ## 6. 立项目标逐项对齐验收表
 
 | 序号 | 立项核心量化目标 | 当前状态 | 可核验运行证据路径 |
 | :---: | :--- | :---: | :--- |
 | 1 | **`.eprj3` 机电特征精确提取、圆角/异形板框识别与 2D↔3D 标定**（`RMS < 0.05 mm`） | ✅ 已达成 (`0.00007–0.00008 mm`) | `examples/case01_555_breathing/.../mecad_ir.json`、`examples/case02_oled_control_panel/.../mecad_ir.json` |
 | 2 | **多拓扑可制造外壳生成**（标准盒 / `25°` 桌面倾角壳 / 挂耳盒、悬臂按键、OLED 视窗、散热百叶、胶壳沉台） | ✅ 已达成（水密流形 100% 通过） | `examples/case02_oled_control_panel/iter0_initial/mcad/`、`src/mechpcb/mcad_generator.py` |
-| 3 | **OpenCASCADE 精确三维实体零干涉闭环与装配死穴自动 ECO 改板**（干涉 `0.000 mm³` 且原生 `DRC = 0`） | ✅ 已达成 (`0.7755→0` / `91.4608→0 mm³`) | `examples/case01_555_breathing/MECHPCB_REPORT.md`、`examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
-| 4 | **违反物理极限矛盾指令数学证明安全拦截 + 双平台生产包导出与 `.epcb2` 3D 外壳回填** | ✅ 已达成 | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md`、`examples/case02_oled_control_panel/production_jlcpcb/` |
-| 5 | **≥3 个梯度复杂度测试案例与多模型厂商横向兼容实测** | ✅ 3 大标准案例已 100% 闭环；已完成 **2 / 10 家全球厂商（`Google` + `OpenAI`）** 全自动四场景归档，其余 8 家 GUI 宿主模型一键即测 | [`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md)、[`google/EVAL_SUMMARY.md`](./examples/multi_model_eval/google/EVAL_SUMMARY.md)、[`openai/EVAL_SUMMARY.md`](./examples/multi_model_eval/openai/EVAL_SUMMARY.md) |
+| 3 | **OpenCASCADE 精确三维实体零干涉闭环与装配死穴自动 ECO 改板**（干涉 `0.000 mm³` 且原生 `ERC = 0`、`DRC = 0` + 事务回滚保护） | ✅ 已达成 (`0.7755→0` / `91.4608→0 mm³`) | `examples/case01_555_breathing/MECHPCB_REPORT.md`、`examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
+| 4 | **违反物理极限矛盾指令数学证明拦截 + 限高天窗/立创矮封装双向消解 + 双平台生产包与 `.epcb2` 完整原生 3D 外壳回填** | ✅ 已达成 | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md`、`examples/case02_oled_control_panel/production_jlcpcb/` |
+| 5 | **≥3 个梯度复杂度测试案例（已达 3 大标准案例 + 4 大真实开源复杂工程共 7 套真板）与多模型厂商横向兼容实测** | ✅ 7 套真板（最高 4 层 295 器件）100% 闭环；已完成 **2 / 10 家全球厂商（`Google` + `OpenAI`）** 实测，定版 `v0.3.0` 就绪可一键横向跑满 10 家 | [`examples/oshwhub_real_world_showcase/README.md`](./examples/oshwhub_real_world_showcase/README.md)、[`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md) |
 
 ---
 
