@@ -374,7 +374,7 @@ def build_dashboard_mesh_bundle(
         + json.dumps(scenes, ensure_ascii=False, separators=(",", ":"))
         + ";\n"
     )
-    out_p.write_text(js_payload, encoding="utf-8")
+    out_p.write_text(js_payload, encoding="utf-8", newline="\n")
     return {
         "bundle_path": out_p.as_posix(),
         "bundle_size_kb": round(out_p.stat().st_size / 1024.0, 1),

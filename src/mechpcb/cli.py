@@ -43,8 +43,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser("doctor", help="Probe official lceda-pro CLI bridge and OpenCASCADE runtime")
     p_doc.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
+    p_imp = sub.add_parser(
+        "import-epro2",
+        help="Losslessly convert single-file .epro2 (or Chinese/spaced .eprj3) into pure-ASCII strict-LF .eprj3",
+    )
+    p_imp.add_argument("--epro2", required=True, help="Path to .epro2 archive or non-ASCII .eprj3 project")
+    p_imp.add_argument("--out-dir", default=None, help="Optional target ASCII directory for unpacked .eprj3")
+
     p_ext = sub.add_parser("extract", help="Extract mecad_ir.json + export PCB.step + calibrate 2D<->3D coords")
-    p_ext.add_argument("--project", required=True, help="Path to .eprj3 folder or file")
+    p_ext.add_argument("--project", required=True, help="Path to .eprj3 folder/file or .epro2 archive (supports Chinese/spaced paths)")
     p_ext.add_argument("--out", required=True, help="Output path for mecad_ir.json")
     p_ext.add_argument("--step-out", default=None, help="Optional explicit output path for PCB.step")
     _add_enclosure_flags(p_ext)
@@ -66,15 +73,24 @@ def _build_parser() -> argparse.ArgumentParser:
     p_eco.add_argument("--out-dir", required=True, help="Output directory for post-ECO verification artifacts")
     p_eco.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
-    p_pack = sub.add_parser("pack-manufacture", help="Export JLCPCB Gerber/BOM/CPL and optionally backfill 3D shell to .eprj3")
-    p_pack.add_argument("--project", required=True, help="Target .eprj3 folder or file")
+    p_pack = sub.add_parser("pack-manufacture", help="Export JLCPCB Gerber/BOM/CPL, custom acrylic panel DXF/SVG, and .epcb2 3D shell")
+    p_pack.add_argument("--project", required=True, help="Target .eprj3 folder/file or .epro2 archive")
     p_pack.add_argument("--out-dir", required=True, help="Output directory for Gerber/BOM/CPL")
-    p_pack.add_argument("--ir", default=None, help="Optional mecad_ir.json for 3D shell backfill")
+    p_pack.add_argument("--ir", default=None, help="Optional mecad_ir.json for 3D shell backfill / panel DXF")
     p_pack.add_argument("--mcad-manifest", default=None, help="Optional mcad_manifest.json for 3D shell backfill")
+    p_pack.add_argument("--export-panel", action="store_true", help="Also export 1:1 mm front_panel_acrylic.dxf + SVG")
     p_pack.add_argument("--cli", default=None, help="Explicit path to lceda-pro executable")
 
+    p_pan = sub.add_parser(
+        "export-panel",
+        help="Export 1:1 mm custom acrylic front panel (.DXF + .SVG) & JLCPCB 6-in-1 ecosystem cost audit",
+    )
+    p_pan.add_argument("--ir", required=True, help="Input mecad_ir.json path")
+    p_pan.add_argument("--out-dir", required=True, help="Output directory for front_panel_acrylic.dxf & SVG")
+    p_pan.add_argument("--mcad-manifest", default=None, help="Optional mcad_manifest.json for Sanweihou 3D print quote")
+
     p_pipe = sub.add_parser("pipeline", help="Run full Extract -> Feasibility Guard -> MCAD -> Collision/Trap -> ECO -> Pack loop")
-    p_pipe.add_argument("--project", required=True, help="Target .eprj3 folder or file")
+    p_pipe.add_argument("--project", required=True, help="Target .eprj3 folder/file or .epro2 archive (supports Chinese/spaced paths)")
     p_pipe.add_argument("--out-dir", required=True, help="Output directory for all artifacts and reports")
     _add_enclosure_flags(p_pipe)
     p_pipe.add_argument("--pack-manufacture", action="store_true", help="Export Gerber + BOM + CPL via lceda-pro CLI")
@@ -141,6 +157,29 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    if args.command == "import-epro2":
+        from mechpcb.epro2_importer import resolve_project_to_ascii_eprj3, unpack_epro2_to_eprj3
+
+        src = Path(args.epro2).resolve()
+        if src.is_file() and src.suffix.lower() == ".epro2" and args.out_dir:
+            eprj3_p = unpack_epro2_to_eprj3(src, out_dir=args.out_dir)
+        else:
+            eprj3_p = resolve_project_to_ascii_eprj3(src, cache_root=args.out_dir)
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "source_path": src.as_posix(),
+                    "eprj3_path": eprj3_p.as_posix(),
+                    "project_dir": eprj3_p.parent.as_posix(),
+                    "line_ending": "LF",
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
     if args.command == "extract":
         from mechpcb.ecad_bridge import extract_mecad_ir
 
@@ -194,18 +233,41 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result.get("ok") else 1
 
     if args.command == "pack-manufacture":
-        from mechpcb.deliverable_packager import backfill_3d_shell_to_eprj3, export_jlc_production_package
+        from mechpcb.deliverable_packager import (
+            backfill_3d_shell_to_eprj3,
+            export_jlc_acrylic_front_panel,
+            export_jlc_production_package,
+        )
         from mechpcb.schema import MecadIR
 
         prod = export_jlc_production_package(args.project, args.out_dir, cli_executable=args.cli)
         backfill = None
-        if args.ir and args.mcad_manifest:
+        panel = None
+        if args.ir:
             ir = MecadIR.load(args.ir)
-            mcad_m = json.loads(Path(args.mcad_manifest).read_text(encoding="utf-8"))
-            backfill = backfill_3d_shell_to_eprj3(args.project, ir, mcad_m, cli_executable=args.cli)
-        out = {"ok": prod["ok"], "production_package": prod, "shell_backfill": backfill}
+            if args.mcad_manifest:
+                mcad_m = json.loads(Path(args.mcad_manifest).read_text(encoding="utf-8"))
+                backfill = backfill_3d_shell_to_eprj3(args.project, ir, mcad_m, cli_executable=args.cli)
+            if args.export_panel:
+                panel = export_jlc_acrylic_front_panel(ir, Path(args.out_dir) / "panel_jlc")
+        out = {"ok": prod["ok"], "production_package": prod, "shell_backfill": backfill, "front_panel": panel}
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0 if prod["ok"] else 1
+
+    if args.command == "export-panel":
+        from mechpcb.deliverable_packager import evaluate_jlc_ecosystem_readiness, export_jlc_acrylic_front_panel
+        from mechpcb.schema import MecadIR
+
+        ir = MecadIR.load(args.ir)
+        panel = export_jlc_acrylic_front_panel(ir, args.out_dir)
+        mcad_m = (
+            json.loads(Path(args.mcad_manifest).read_text(encoding="utf-8"))
+            if args.mcad_manifest and Path(args.mcad_manifest).is_file()
+            else {"bottom_volume_mm3": 0.0, "top_volume_mm3": 0.0}
+        )
+        audit = evaluate_jlc_ecosystem_readiness(ir, mcad_m, front_panel=panel)
+        print(json.dumps({"ok": True, "front_panel": panel, "jlc_ecosystem_audit": audit}, indent=2, ensure_ascii=False))
+        return 0
 
     if args.command == "pipeline":
         from mechpcb.interference_solver import run_full_pipeline

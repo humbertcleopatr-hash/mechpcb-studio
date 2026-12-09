@@ -40,16 +40,39 @@ MCP_TOOLS: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "mechpcb_extract_ir",
+        "name": "mechpcb_import_epro2",
         "description": (
-            "Extract unified ECAD-MCAD Intermediate Representation (`mecad_ir.json`) from a local "
-            "JLCEDA Pro `.eprj3` project, export true 3D `PCB.step`, and calibrate 2D(mil)<->3D(mm) "
-            "datum coordinates (`RMS < 0.05 mm`)."
+            "Losslessly convert a single-file JLCEDA Pro / OSHWHub `.epro2` archive (including Chinese or "
+            "space-containing filenames) or stage a non-ASCII `.eprj3` project into a pure-ASCII, strict-`LF` "
+            "`.eprj3` directory workspace ready for headless `lceda-pro` CLI and Git collaboration."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "project_path": {"type": "string", "description": "Path to `.eprj3` directory or file (pure ASCII, no spaces)."},
+                "source_path": {
+                    "type": "string",
+                    "description": "Path to `.epro2` file or `.eprj3` project (Chinese/spaces supported).",
+                },
+                "out_dir": {
+                    "type": "string",
+                    "description": "Optional target pure-ASCII directory for the converted `.eprj3` workspace.",
+                },
+            },
+            "required": ["source_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "mechpcb_extract_ir",
+        "description": (
+            "Extract unified ECAD-MCAD Intermediate Representation (`mecad_ir.json`) from a local "
+            "JLCEDA Pro `.eprj3` project or `.epro2` archive (including Chinese/spaced paths), "
+            "export true 3D `PCB.step`, and calibrate 2D(mil)<->3D(mm) datum coordinates (`RMS < 0.05 mm`)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string", "description": "Path to `.eprj3` directory/file or `.epro2` archive."},
                 "out_ir_path": {"type": "string", "description": "Destination path for `mecad_ir.json`."},
                 "step_out_path": {"type": "string", "description": "Optional explicit path for exported `PCB.step`."},
                 "topology": {
@@ -178,6 +201,24 @@ MCP_TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "mechpcb_export_front_panel",
+        "description": (
+            "Export 1:1 millimeter AutoCAD `AC1009` `front_panel_acrylic.dxf` + `front_panel_preview.svg` "
+            "for JLCPCB Custom Panel Printing (嘉立创面板定制) and evaluate full-group 6-in-1 JLCPCB "
+            "ecosystem manufacturing readiness (≤100×100mm Free PCB Coupon, LCSC C-code coverage, Sanweihou 3D print quote)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ir_path": {"type": "string", "description": "Input `mecad_ir.json` path."},
+                "out_dir": {"type": "string", "description": "Output directory for `front_panel_acrylic.dxf` and `.svg`."},
+                "mcad_manifest_path": {"type": "string", "description": "Optional `mcad_manifest.json` path for Sanweihou 3D print quote."},
+            },
+            "required": ["ir_path", "out_dir"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "mechpcb_run_closed_loop_pipeline",
         "description": (
             "Run the complete end-to-end closed-loop workflow (`Extract -> Gate-0 Mathematical Z-Height Guard -> "
@@ -222,6 +263,23 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             "lceda_version": drv.version,
             "lceda_bridge": drv.doctor(),
             "build123d_version": build123d.__version__,
+        }
+
+    if name == "mechpcb_import_epro2":
+        from mechpcb.epro2_importer import resolve_project_to_ascii_eprj3, unpack_epro2_to_eprj3
+
+        src = Path(arguments["source_path"]).resolve()
+        out_dir_arg = arguments.get("out_dir")
+        if src.is_file() and src.suffix.lower() == ".epro2" and out_dir_arg:
+            eprj3_p = unpack_epro2_to_eprj3(src, out_dir=out_dir_arg)
+        else:
+            eprj3_p = resolve_project_to_ascii_eprj3(src, cache_root=out_dir_arg)
+        return {
+            "ok": True,
+            "source_path": src.as_posix(),
+            "eprj3_path": eprj3_p.as_posix(),
+            "project_dir": eprj3_p.parent.as_posix(),
+            "line_ending": "LF",
         }
 
     if name == "mechpcb_extract_ir":
@@ -322,6 +380,21 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             mcad_m = json.loads(Path(arguments["mcad_manifest_path"]).read_text(encoding="utf-8"))
             backfill = backfill_3d_shell_to_eprj3(arguments["project_path"], ir, mcad_m)
         return {"ok": prod["ok"], "production_package": prod, "shell_backfill": backfill}
+
+    if name == "mechpcb_export_front_panel":
+        from mechpcb.deliverable_packager import evaluate_jlc_ecosystem_readiness, export_jlc_acrylic_front_panel
+        from mechpcb.schema import MecadIR
+
+        ir = MecadIR.load(arguments["ir_path"])
+        panel = export_jlc_acrylic_front_panel(ir, arguments["out_dir"])
+        mcad_m_path = arguments.get("mcad_manifest_path")
+        mcad_m = (
+            json.loads(Path(mcad_m_path).read_text(encoding="utf-8"))
+            if mcad_m_path and Path(mcad_m_path).is_file()
+            else {"bottom_volume_mm3": 0.0, "top_volume_mm3": 0.0}
+        )
+        audit = evaluate_jlc_ecosystem_readiness(ir, mcad_m, front_panel=panel)
+        return {"ok": True, "front_panel": panel, "jlc_ecosystem_audit": audit}
 
     if name == "mechpcb_run_closed_loop_pipeline":
         from mechpcb.interference_solver import run_full_pipeline

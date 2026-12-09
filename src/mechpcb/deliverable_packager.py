@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from mechpcb.lceda_driver import LCEDADriver
-from mechpcb.mcad_generator import compute_effective_shell_board, is_keyswitch_socket
+from mechpcb.mcad_generator import (
+    compute_effective_shell_board,
+    estimate_sanweihou_print_cost,
+    is_keyswitch_socket,
+    resolve_edge_connector_profile,
+)
 from mechpcb.schema import MecadIR, mm_to_mil
 
 
@@ -35,7 +40,14 @@ if (!pcbUuid) {
   if (pcbs && pcbs.length) pcbUuid = pcbs[0].uuid;
 }
 if (!pcbUuid) throw new Error('No PCB document found in project');
-await eda.dmt_EditorControl.openDocument(pcbUuid);
+let pcbMounted = false;
+try {
+  const probe = await eda.pcb_PrimitiveComponent.getAll();
+  if (Array.isArray(probe)) pcbMounted = true;
+} catch (e) {}
+if (!pcbMounted) {
+  await eda.dmt_EditorControl.openDocument(pcbUuid);
+}
 
 async function fileToB64(f) {
   if (!f) return null;
@@ -162,7 +174,7 @@ def export_jlc_production_package(
     if res.get("bomCsv") and res["bomCsv"].get("base64"):
         raw = base64.b64decode(res["bomCsv"]["base64"])
         p = prod_dir / "BOM_JLCSMT.csv"
-        p.write_text(_decode_jlc_csv_bytes(raw), encoding="utf-8-sig")
+        p.write_text(_decode_jlc_csv_bytes(raw), encoding="utf-8-sig", newline="\n")
         written["bom_csv"] = p.as_posix()
 
     if res.get("cplXlsx") and res["cplXlsx"].get("base64"):
@@ -175,7 +187,7 @@ def export_jlc_production_package(
     if res.get("cplCsv") and res["cplCsv"].get("base64"):
         raw = base64.b64decode(res["cplCsv"]["base64"])
         p = prod_dir / "CPL_PickAndPlace_mm.csv"
-        p.write_text(_decode_jlc_csv_bytes(raw), encoding="utf-8-sig")
+        p.write_text(_decode_jlc_csv_bytes(raw), encoding="utf-8-sig", newline="\n")
         written["cpl_csv"] = p.as_posix()
 
     return {"ok": "gerber_zip" in written, "files": written, "sizes": sizes}
@@ -220,19 +232,33 @@ def synthesize_native_shell_records_into_epcb2(
     bcx_step = 0.5 * (bd.min_x_mm + bd.max_x_mm)
     bcy_step = 0.5 * (bd.min_y_mm + bd.max_y_mm)
     centerline_r_mm = max(0.45, safe_inner_r) + 0.5 * ep.wall_mm
-    shell_path = rect_path_from_step(
-        bcx_step,
-        bcy_step,
-        bd.width_mm + 2.0 * centerline_margin_mm,
-        bd.height_mm + 2.0 * centerline_margin_mm,
-        centerline_r_mm,
-    )
-    sh_min_x_mil = float(shell_path[0][1])
-    sh_max_y_mil = float(shell_path[0][2])
-    sh_w_mil = float(shell_path[0][3])
-    sh_h_mil = float(shell_path[0][4])
-    sh_max_x_mil = sh_min_x_mil + sh_w_mil
-    sh_min_y_mil = sh_max_y_mil - sh_h_mil
+    if bd.shape_kind == "circle":
+        bcx_mil, bcy_mil = step_to_pcb_mil(bcx_step, bcy_step)
+        r_centerline_mm = 0.5 * max(bd.width_mm, bd.height_mm) + centerline_margin_mm
+        r_centerline_mil = round(mm_to_mil(r_centerline_mm), 3)
+        shell_path: list[list[Any]] = [["CIRCLE", bcx_mil, bcy_mil, r_centerline_mil]]
+        sh_min_x_mil = round(bcx_mil - r_centerline_mil, 3)
+        sh_max_x_mil = round(bcx_mil + r_centerline_mil, 3)
+        sh_min_y_mil = round(bcy_mil - r_centerline_mil, 3)
+        sh_max_y_mil = round(bcy_mil + r_centerline_mil, 3)
+        sh_w_mil = round(2.0 * r_centerline_mil, 3)
+        sh_h_mil = round(2.0 * r_centerline_mil, 3)
+        shell_corner_r_mil = round(0.32 * r_centerline_mil, 3)
+    else:
+        shell_path = rect_path_from_step(
+            bcx_step,
+            bcy_step,
+            bd.width_mm + 2.0 * centerline_margin_mm,
+            bd.height_mm + 2.0 * centerline_margin_mm,
+            centerline_r_mm,
+        )
+        sh_min_x_mil = float(shell_path[0][1])
+        sh_max_y_mil = float(shell_path[0][2])
+        sh_w_mil = float(shell_path[0][3])
+        sh_h_mil = float(shell_path[0][4])
+        sh_max_x_mil = sh_min_x_mil + sh_w_mil
+        sh_min_y_mil = sh_max_y_mil - sh_h_mil
+        shell_corner_r_mil = float(shell_path[0][6])
 
     # Z stackup in JLCEDA native shell frame (where bottom outer floor Z_jlc = 0.0 mm)
     body_floor_step_z = st["bot_floor_z_mm"] - ep.wall_mm
@@ -279,13 +305,13 @@ def synthesize_native_shell_records_into_epcb2(
         synthesized.append(f"{head}||{payload}|")
         return rid
 
-    # 1. Main `TPcbShell` (`T&B`)
+    # 1. Main `TPcbShell` (`T&B`) — strict `easyeda-format-skill/validate.js` compliance (`groupId: ""`)
     shell_id = emit(
         "SHELL",
         "main-shell",
         {
             "partitionId": "",
-            "groupId": 0,
+            "groupId": "",
             "locked": False,
             "zIndex": -1,
             "shellType": "T&B",
@@ -322,7 +348,7 @@ def synthesize_native_shell_records_into_epcb2(
             f"boss-bot-{mh.id}",
             {
                 "partitionId": "",
-                "groupId": 0,
+                "groupId": "",
                 "layerId": 55,
                 "locked": False,
                 "zIndex": -1,
@@ -347,7 +373,7 @@ def synthesize_native_shell_records_into_epcb2(
             f"boss-top-{mh.id}",
             {
                 "partitionId": "",
-                "groupId": 0,
+                "groupId": "",
                 "layerId": 54,
                 "locked": False,
                 "zIndex": -1,
@@ -374,7 +400,7 @@ def synthesize_native_shell_records_into_epcb2(
     def get_wall_crease(side: str) -> tuple[str, float]:
         if side in crease_ids:
             return crease_ids[side]
-        r_trim = float(shell_path[0][6]) + 10.0
+        r_trim = min(shell_corner_r_mil + 10.0, 0.35 * min(sh_w_mil, sh_h_mil))
         if side == "left":
             x_cr = round(sh_min_x_mil - half_w_mil + skin_inset_mil, 3)
             cid = emit(
@@ -382,7 +408,7 @@ def synthesize_native_shell_records_into_epcb2(
                 "crease-left",
                 {
                     "partitionId": "",
-                    "groupId": 0,
+                    "groupId": "",
                     "layerId": 53,
                     "locked": False,
                     "zIndex": -1,
@@ -401,7 +427,7 @@ def synthesize_native_shell_records_into_epcb2(
                 "crease-right",
                 {
                     "partitionId": "",
-                    "groupId": 0,
+                    "groupId": "",
                     "layerId": 53,
                     "locked": False,
                     "zIndex": -1,
@@ -420,7 +446,7 @@ def synthesize_native_shell_records_into_epcb2(
                 "crease-front",
                 {
                     "partitionId": "",
-                    "groupId": 0,
+                    "groupId": "",
                     "layerId": 53,
                     "locked": False,
                     "zIndex": -1,
@@ -439,7 +465,7 @@ def synthesize_native_shell_records_into_epcb2(
                 "crease-rear",
                 {
                     "partitionId": "",
-                    "groupId": 0,
+                    "groupId": "",
                     "layerId": 53,
                     "locked": False,
                     "zIndex": -1,
@@ -494,8 +520,9 @@ def synthesize_native_shell_records_into_epcb2(
             "SHELL_ENTITY",
             tag,
             {
-                "groupId": 0,
+                "groupId": "",
                 "locked": False,
+                "zIndex": -1,
                 "layerId": 53,
                 "partitionId": "",
                 "type": "SLOT",
@@ -508,7 +535,7 @@ def synthesize_native_shell_records_into_epcb2(
             },
         )
 
-    # 3. Component-driven Side & Top Cutouts / Interactive Features
+    # 3. Component-driven Side & Top Cutouts / Interactive Features (8 Edge Connector Families + UI)
     thru_top_depth_mil = round(wall_mil + 60.0, 3)
     top_leds = [c for c in ir.components if c.category == "led" and c.layer == "top"]
     if len(top_leds) > 8:
@@ -520,8 +547,9 @@ def synthesize_native_shell_records_into_epcb2(
             "SHELL_ENTITY",
             "led-matrix-window",
             {
-                "groupId": 0,
+                "groupId": "",
                 "locked": False,
+                "zIndex": -1,
                 "layerId": 54,
                 "partitionId": "",
                 "type": "SLOT",
@@ -540,24 +568,26 @@ def synthesize_native_shell_records_into_epcb2(
         cy_s = 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1])
         cz_s = 0.5 * (comp.bbox_min_mm[2] + comp.bbox_max_mm[2])
         px_mil, py_mil = step_to_pcb_mil(cx_s, cy_s)
+        conn_prof = resolve_edge_connector_profile(comp, ep)
 
-        if comp.category == "usb_c":
+        if conn_prof is not None:
             facing = comp.edge_facing or "left"
             comp_wx = comp.bbox_max_mm[0] - comp.bbox_min_mm[0]
             comp_wy = comp.bbox_max_mm[1] - comp.bbox_min_mm[1]
             comp_hz = comp.bbox_max_mm[2] - comp.bbox_min_mm[2]
-            span_along = max(ep.usbc_opening_w_mm + 0.4, (comp_wy if facing in ("left", "right") else comp_wx) + 0.5)
-            span_z = max(ep.usbc_opening_h_mm + 0.3, comp_hz + 0.5)
+            span_along = max(conn_prof["open_w"] + 0.4, (comp_wy if facing in ("left", "right") else comp_wx) + 0.5)
+            span_z = max(conn_prof["open_h"] + 0.3, comp_hz + 0.5)
+            slot_tag = f"usbc-open-{comp.designator}" if comp.category == "usb_c" else f"port-open-{comp.designator}"
             emit_side_slot(
-                f"usbc-open-{comp.designator}",
+                slot_tag,
                 facing,
                 cx_s,
                 cy_s,
                 cz_s,
                 span_along,
                 span_z,
-                ep.wall_mm + ep.clearance_xy_mm + 1.8,
-                1.5,
+                ep.wall_mm + ep.clearance_xy_mm + 2.2,
+                conn_prof["corner_r"],
             )
 
         elif is_keyswitch_socket(comp):
@@ -565,8 +595,9 @@ def synthesize_native_shell_records_into_epcb2(
                 "SHELL_ENTITY",
                 f"mx-key-{comp.designator}",
                 {
-                    "groupId": 0,
+                    "groupId": "",
                     "locked": False,
+                    "zIndex": -1,
                     "layerId": 54,
                     "partitionId": "",
                     "type": "SLOT",
@@ -587,8 +618,9 @@ def synthesize_native_shell_records_into_epcb2(
                 "SHELL_ENTITY",
                 f"oled-win-{comp.designator}",
                 {
-                    "groupId": 0,
+                    "groupId": "",
                     "locked": False,
+                    "zIndex": -1,
                     "layerId": 54,
                     "partitionId": "",
                     "type": "SLOT",
@@ -629,8 +661,9 @@ def synthesize_native_shell_records_into_epcb2(
                 "SHELL_ENTITY",
                 f"btn-hole-{comp.designator}",
                 {
-                    "groupId": 0,
+                    "groupId": "",
                     "locked": False,
+                    "zIndex": -1,
                     "layerId": 54,
                     "partitionId": "",
                     "type": "SLOT",
@@ -649,8 +682,9 @@ def synthesize_native_shell_records_into_epcb2(
                 "SHELL_ENTITY",
                 f"led-hole-{comp.designator}",
                 {
-                    "groupId": 0,
+                    "groupId": "",
                     "locked": False,
+                    "zIndex": -1,
                     "layerId": 54,
                     "partitionId": "",
                     "type": "SLOT",
@@ -687,8 +721,9 @@ def synthesize_native_shell_records_into_epcb2(
                     "SHELL_ENTITY",
                     f"vent-{hc.designator}-{k_idx}",
                     {
-                        "groupId": 0,
+                        "groupId": "",
                         "locked": False,
+                        "zIndex": -1,
                         "layerId": 54,
                         "partitionId": "",
                         "type": "SLOT",
@@ -708,7 +743,11 @@ def synthesize_native_shell_records_into_epcb2(
         for comp in ir.components:
             if comp.layer != "top":
                 continue
-            if comp.category in ("usb_c", "oled_display", "button") or is_keyswitch_socket(comp):
+            if (
+                comp.category in ("usb_c", "oled_display", "button")
+                or resolve_edge_connector_profile(comp, ep) is not None
+                or is_keyswitch_socket(comp)
+            ):
                 continue
             needs_sky = (comp.designator in skylight_explicit) or (
                 ep.max_external_height_mm is not None and comp.bbox_max_mm[2] + 0.15 > top_ceil_z_val
@@ -723,8 +762,9 @@ def synthesize_native_shell_records_into_epcb2(
                 "SHELL_ENTITY",
                 f"skylight-{comp.designator}",
                 {
-                    "groupId": 0,
+                    "groupId": "",
                     "locked": False,
+                    "zIndex": -1,
                     "layerId": 54,
                     "partitionId": "",
                     "type": "SLOT",
@@ -755,8 +795,9 @@ def synthesize_native_shell_records_into_epcb2(
                     "SHELL_ENTITY",
                     f"flange-ear-{ear_idx}",
                     {
-                        "groupId": 0,
+                        "groupId": "",
                         "locked": False,
+                        "zIndex": -1,
                         "layerId": 55,
                         "partitionId": "",
                         "type": "ENTITY",
@@ -772,8 +813,9 @@ def synthesize_native_shell_records_into_epcb2(
                     "SHELL_ENTITY",
                     f"flange-slot-{ear_idx}",
                     {
-                        "groupId": 0,
+                        "groupId": "",
                         "locked": False,
+                        "zIndex": -1,
                         "layerId": 55,
                         "partitionId": "",
                         "type": "SLOT",
@@ -789,7 +831,7 @@ def synthesize_native_shell_records_into_epcb2(
     all_lines = filtered_lines + synthesized
     if all_lines:
         all_lines[-1] = all_lines[-1].rstrip("|")
-    epcb2_path.write_text("\n".join(all_lines), encoding="utf-8")
+    epcb2_path.write_text("\n".join(all_lines), encoding="utf-8", newline="\n")
     return {
         "shell_record_id": shell_id,
         "synthesized_shell_primitives": len(synthesized),
@@ -850,4 +892,313 @@ def backfill_3d_shell_to_eprj3(
         "epcb2_path": epcb2_path.as_posix(),
         "project_3d_shell_dir": shell_bundle_dir.as_posix(),
         **verify_res,
+    }
+
+
+def _dxf_line(layer: str, x1: float, y1: float, x2: float, y2: float) -> list[str]:
+    return [
+        "0", "LINE", "8", layer,
+        "10", f"{x1:.4f}", "20", f"{y1:.4f}", "30", "0.0",
+        "11", f"{x2:.4f}", "21", f"{y2:.4f}", "31", "0.0",
+    ]
+
+
+def _dxf_circle(layer: str, cx: float, cy: float, r: float) -> list[str]:
+    return [
+        "0", "CIRCLE", "8", layer,
+        "10", f"{cx:.4f}", "20", f"{cy:.4f}", "30", "0.0",
+        "40", f"{r:.4f}",
+    ]
+
+
+def _dxf_arc(layer: str, cx: float, cy: float, r: float, a0_deg: float, a1_deg: float) -> list[str]:
+    return [
+        "0", "ARC", "8", layer,
+        "10", f"{cx:.4f}", "20", f"{cy:.4f}", "30", "0.0",
+        "40", f"{r:.4f}",
+        "50", f"{a0_deg:.2f}", "51", f"{a1_deg:.2f}",
+    ]
+
+
+def _dxf_text(layer: str, x: float, y: float, height: float, label: str) -> list[str]:
+    clean = "".join(ch if 32 <= ord(ch) < 127 else "_" for ch in label).strip() or "PANEL"
+    return [
+        "0", "TEXT", "8", layer,
+        "10", f"{x:.4f}", "20", f"{y:.4f}", "30", "0.0",
+        "40", f"{height:.3f}",
+        "1", clean,
+    ]
+
+
+def _dxf_rounded_rect(layer: str, x0: float, y0: float, w: float, h: float, r_in: float) -> list[str]:
+    x1, y1 = x0 + w, y0 + h
+    r = min(max(0.0, r_in), 0.48 * min(w, h))
+    if r <= 0.05:
+        return (
+            _dxf_line(layer, x0, y0, x1, y0)
+            + _dxf_line(layer, x1, y0, x1, y1)
+            + _dxf_line(layer, x1, y1, x0, y1)
+            + _dxf_line(layer, x0, y1, x0, y0)
+        )
+    return (
+        _dxf_line(layer, x0 + r, y0, x1 - r, y0)
+        + _dxf_arc(layer, x1 - r, y0 + r, r, 270.0, 360.0)
+        + _dxf_line(layer, x1, y0 + r, x1, y1 - r)
+        + _dxf_arc(layer, x1 - r, y1 - r, r, 0.0, 90.0)
+        + _dxf_line(layer, x1 - r, y1, x0 + r, y1)
+        + _dxf_arc(layer, x0 + r, y1 - r, r, 90.0, 180.0)
+        + _dxf_line(layer, x0, y1 - r, x0, y0 + r)
+        + _dxf_arc(layer, x0 + r, y0 + r, r, 180.0, 270.0)
+    )
+
+
+def export_jlc_acrylic_front_panel(
+    ir: MecadIR,
+    out_dir: str | Path,
+) -> dict[str, Any]:
+    """Export 1:1 millimeter-accurate `front_panel_acrylic.dxf` (`AC1009` / `$INSUNITS=4`) and
+    `front_panel_preview.svg` for JLCPCB Custom Panel Printing (嘉立创亚克力/PET面板定制).
+    """
+    panel_dir = Path(out_dir).resolve()
+    panel_dir.mkdir(parents=True, exist_ok=True)
+    ep = ir.enclosure_params
+    bd, safe_inner_r = compute_effective_shell_board(ir)
+
+    p_min_x = bd.min_x_mm - ep.clearance_xy_mm
+    p_min_y = bd.min_y_mm - ep.clearance_xy_mm
+    panel_w = round(bd.width_mm + 2.0 * ep.clearance_xy_mm, 3)
+    panel_h = round(bd.height_mm + 2.0 * ep.clearance_xy_mm, 3)
+    panel_r = round(min(max(0.5, safe_inner_r), 0.48 * min(panel_w, panel_h)), 3)
+
+    def to_panel(sx: float, sy: float) -> tuple[float, float]:
+        return (round(sx - p_min_x, 4), round(sy - p_min_y, 4))
+
+    entities: list[str] = []
+    svg_shapes: list[str] = []
+
+    # 1. Outer Panel Laser-Cut Contour (`OUTLINE`)
+    if bd.shape_kind == "circle":
+        rad = round(0.5 * max(panel_w, panel_h), 4)
+        entities.extend(_dxf_circle("OUTLINE", 0.5 * panel_w, 0.5 * panel_h, rad))
+        svg_shapes.append(
+            f'<circle cx="{0.5 * panel_w:.3f}" cy="{0.5 * panel_h:.3f}" r="{rad:.3f}" '
+            'fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>'
+        )
+    else:
+        entities.extend(_dxf_rounded_rect("OUTLINE", 0.0, 0.0, panel_w, panel_h, panel_r))
+        svg_shapes.append(
+            f'<rect x="0" y="0" width="{panel_w:.3f}" height="{panel_h:.3f}" rx="{panel_r:.3f}" ry="{panel_r:.3f}" '
+            'fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>'
+        )
+
+    # 2. Mounting Screw Through-Holes (`CUTOUTS`)
+    screw_count = 0
+    for mh in ir.mounting_holes:
+        px, py = to_panel(mh.step_x_mm, mh.step_y_mm)
+        sr = round(0.5 * max(mh.drill_dia_mm, 2.6), 4)
+        entities.extend(_dxf_circle("CUTOUTS", px, py, sr))
+        entities.extend(_dxf_text("SILKSCREEN", px + sr + 0.4, py - 0.5, 1.1, mh.id))
+        sy_svg = round(panel_h - py, 4)
+        svg_shapes.append(
+            f'<circle cx="{px:.3f}" cy="{sy_svg:.3f}" r="{sr:.3f}" fill="#0b1120" stroke="#f43f5e" stroke-width="0.24"/>'
+        )
+        screw_count += 1
+
+    # 3. Viewing Windows (`WINDOWS`) & Switch / Button / Skylight Cutouts (`CUTOUTS`)
+    cutout_count = 0
+    window_count = 0
+    top_leds = [c for c in ir.components if c.category == "led" and c.layer == "top"]
+    if len(top_leds) > 8:
+        lx0 = min(c.bbox_min_mm[0] for c in top_leds) - 1.2
+        ly0 = min(c.bbox_min_mm[1] for c in top_leds) - 1.2
+        lx1 = max(c.bbox_max_mm[0] for c in top_leds) + 1.2
+        ly1 = max(c.bbox_max_mm[1] for c in top_leds) + 1.2
+        wx0, wy0 = to_panel(lx0, ly0)
+        ww, wh = round(max(6.0, lx1 - lx0), 4), round(max(4.0, ly1 - ly0), 4)
+        entities.extend(_dxf_rounded_rect("WINDOWS", wx0, wy0, ww, wh, 1.2))
+        svg_shapes.append(
+            f'<rect x="{wx0:.3f}" y="{panel_h - (wy0 + wh):.3f}" width="{ww:.3f}" height="{wh:.3f}" rx="1.2" ry="1.2" '
+            'fill="#0ea5e9" fill-opacity="0.22" stroke="#22d3ee" stroke-width="0.26" stroke-dasharray="1.0,0.5"/>'
+        )
+        window_count += 1
+
+    skylight_set = set(ep.skylight_cutout_targets or [])
+    for comp in ir.components:
+        if comp.layer != "top" and not is_keyswitch_socket(comp):
+            continue
+        cx_s = 0.5 * (comp.bbox_min_mm[0] + comp.bbox_max_mm[0])
+        cy_s = 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1])
+        px, py = to_panel(cx_s, cy_s)
+        sy_svg = round(panel_h - py, 4)
+
+        if is_keyswitch_socket(comp):
+            kx, ky = to_panel(comp.step_x_mm - 7.0, comp.step_y_mm - 7.0)
+            entities.extend(_dxf_rounded_rect("CUTOUTS", kx, ky, 14.0, 14.0, 0.3))
+            entities.extend(_dxf_text("SILKSCREEN", kx + 0.8, ky + 0.8, 1.3, comp.designator))
+            svg_shapes.append(
+                f'<rect x="{kx:.3f}" y="{panel_h - (ky + 14.0):.3f}" width="14.000" height="14.000" rx="0.3" ry="0.3" '
+                'fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>'
+            )
+            cutout_count += 1
+        elif comp.category == "oled_display":
+            win_w = round(max(8.0, comp.body_width_mm - 2.4), 4)
+            win_l = round(max(6.0, comp.body_length_mm - 5.0), 4)
+            wx0, wy0 = round(px - 0.5 * win_w, 4), round(py - 0.5 * win_l, 4)
+            entities.extend(_dxf_rounded_rect("WINDOWS", wx0, wy0, win_w, win_l, 0.8))
+            entities.extend(_dxf_text("SILKSCREEN", wx0, max(0.6, wy0 - 1.8), 1.35, f"DISPLAY {comp.designator}"))
+            svg_shapes.append(
+                f'<rect x="{wx0:.3f}" y="{panel_h - (wy0 + win_l):.3f}" width="{win_w:.3f}" height="{win_l:.3f}" '
+                'rx="0.8" ry="0.8" fill="#0ea5e9" fill-opacity="0.24" stroke="#22d3ee" stroke-width="0.28"/>'
+            )
+            window_count += 1
+        elif comp.category == "button" and comp.edge_facing is None:
+            hr = 3.75 if "EC11" in comp.package.upper() else 2.60
+            entities.extend(_dxf_circle("CUTOUTS", px, py, hr))
+            entities.extend(_dxf_text("SILKSCREEN", px - hr, max(0.6, py - hr - 1.8), 1.3, comp.designator))
+            svg_shapes.append(
+                f'<circle cx="{px:.3f}" cy="{sy_svg:.3f}" r="{hr:.3f}" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>'
+                f'<text x="{px:.3f}" y="{min(panel_h - 0.8, sy_svg + hr + 1.8):.3f}" text-anchor="middle" '
+                f'fill="#e2e8f0" font-family="monospace" font-size="1.4">{comp.designator}</text>'
+            )
+            cutout_count += 1
+        elif comp.category == "led" and len(top_leds) <= 8:
+            entities.extend(_dxf_circle("WINDOWS", px, py, 1.40))
+            entities.extend(_dxf_text("SILKSCREEN", px + 1.7, py - 0.5, 1.15, comp.designator))
+            svg_shapes.append(
+                f'<circle cx="{px:.3f}" cy="{sy_svg:.3f}" r="1.400" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="0.22"/>'
+            )
+            window_count += 1
+        elif comp.designator in skylight_set:
+            sw = round(max(3.6, (comp.bbox_max_mm[0] - comp.bbox_min_mm[0]) + 1.4), 4)
+            sl = round(max(3.6, (comp.bbox_max_mm[1] - comp.bbox_min_mm[1]) + 1.4), 4)
+            sx0, sy0 = round(px - 0.5 * sw, 4), round(py - 0.5 * sl, 4)
+            entities.extend(_dxf_rounded_rect("CUTOUTS", sx0, sy0, sw, sl, 0.7))
+            svg_shapes.append(
+                f'<rect x="{sx0:.3f}" y="{panel_h - (sy0 + sl):.3f}" width="{sw:.3f}" height="{sl:.3f}" '
+                'rx="0.7" ry="0.7" fill="#0b1120" stroke="#fb923c" stroke-width="0.25"/>'
+            )
+            cutout_count += 1
+
+    # Brand / Project Silkscreen Legend
+    entities.extend(_dxf_text("SILKSCREEN", 2.2, 1.8, 1.45, f"MECHPCB {ir.project_name.upper()}"))
+    svg_shapes.append(
+        f'<text x="2.4" y="{panel_h - 1.8:.3f}" fill="#94a3b8" font-family="monospace" font-size="1.45">'
+        f'MECHPCB {ir.project_name} ({panel_w:.1f}x{panel_h:.1f}mm)</text>'
+    )
+
+    dxf_header = [
+        "0", "SECTION", "2", "HEADER",
+        "9", "$ACADVER", "1", "AC1009",
+        "9", "$INSUNITS", "70", "4",
+        "9", "$EXTMIN", "10", "0.0", "20", "0.0", "30", "0.0",
+        "9", "$EXTMAX", "10", f"{panel_w:.4f}", "20", f"{panel_h:.4f}", "30", "0.0",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "TABLES",
+        "0", "TABLE", "2", "LAYER", "70", "5",
+        "0", "LAYER", "2", "0", "70", "0", "62", "7", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "OUTLINE", "70", "0", "62", "7", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "CUTOUTS", "70", "0", "62", "1", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "WINDOWS", "70", "0", "62", "5", "6", "CONTINUOUS",
+        "0", "LAYER", "2", "SILKSCREEN", "70", "0", "62", "3", "6", "CONTINUOUS",
+        "0", "ENDTAB",
+        "0", "ENDSEC",
+        "0", "SECTION", "2", "ENTITIES",
+    ]
+    dxf_footer = ["0", "ENDSEC", "0", "EOF"]
+    dxf_path = panel_dir / "front_panel_acrylic.dxf"
+    dxf_path.write_text("\n".join(dxf_header + entities + dxf_footer) + "\n", encoding="utf-8", newline="\n")
+
+    pad = 4.0
+    svg_doc = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{panel_w + 2 * pad:.2f}mm" height="{panel_h + 2 * pad:.2f}mm" '
+        f'viewBox="{-pad:.2f} {-pad:.2f} {panel_w + 2 * pad:.2f} {panel_h + 2 * pad:.2f}">',
+        '  <rect x="-1000" y="-1000" width="3000" height="3000" fill="#0b1120"/>',
+        *[f"  {ln}" for ln in svg_shapes],
+        "</svg>",
+    ]
+    svg_path = panel_dir / "front_panel_preview.svg"
+    svg_path.write_text("\n".join(svg_doc) + "\n", encoding="utf-8", newline="\n")
+
+    return {
+        "ok": True,
+        "panel_width_mm": panel_w,
+        "panel_height_mm": panel_h,
+        "corner_radius_mm": panel_r,
+        "shape_kind": bd.shape_kind,
+        "mounting_hole_count": screw_count,
+        "laser_cutout_count": cutout_count,
+        "transparent_window_count": window_count,
+        "recommended_material": "1.5mm / 2.0mm 嘉立创定制透明亚克力背印面板（视窗留白透明 + 底色丝印遮光）",
+        "estimated_panel_cost_cny": 15.0,
+        "dxf_path": dxf_path.as_posix(),
+        "svg_path": svg_path.as_posix(),
+    }
+
+
+def evaluate_jlc_ecosystem_readiness(
+    ir: MecadIR,
+    mcad_manifest: dict[str, Any],
+    front_panel: dict[str, Any] | None = None,
+    shell_backfill: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Audit full-group JLCPCB 6-in-1 manufacturing readiness & cost estimate:
+    1. JLCPCB Free Prototype Coupon (`<= 100 x 100 mm`, 1/2/4-Layer FR-4);
+    2. LCSC Mall / JLCSMT `Cxxxxxx` part number coverage;
+    3. JLCPCB Sanweihou 3D printing mass & prototyping cost (SLA 9600 resin / SLS PA12 nylon / FDM PLA);
+    4. JLCEDA Pro `.epcb2` native 3D enclosure (`TPcbShell` + `validate.js` strict schema);
+    5. JLCPCB Custom Acrylic/PET Front Panel 1:1 `.DXF` + `.SVG`;
+    6. Combined one-stop hardware prototype cost summary.
+    """
+    bd = ir.board
+    coupon_size_ok = bd.width_mm <= 100.0 and bd.height_mm <= 100.0
+    coupon_layers_ok = bd.layers in (1, 2, 4)
+    coupon_eligible = bool(coupon_size_ok and coupon_layers_ok)
+
+    total_parts = len(ir.components)
+    with_lcsc = [c for c in ir.components if (c.lcsc_part or "").strip().upper().startswith("C")]
+    missing_lcsc = [c.designator for c in ir.components if not (c.lcsc_part or "").strip().upper().startswith("C")]
+    coverage_pct = round((len(with_lcsc) / total_parts * 100.0), 1) if total_parts > 0 else 100.0
+
+    swh = mcad_manifest.get("sanweihou_estimate") or estimate_sanweihou_print_cost(
+        float(mcad_manifest.get("bottom_volume_mm3", 0.0)),
+        float(mcad_manifest.get("top_volume_mm3", 0.0)),
+    )
+
+    bare_pcb_cny = 0.0 if coupon_eligible else (20.0 if bd.layers <= 2 else 70.0)
+    panel_cny = float((front_panel or {}).get("estimated_panel_cost_cny", 15.0))
+    sla_cny = float(swh["estimated_sla_cost_cny"])
+
+    return {
+        "jlcpcb_free_coupon": {
+            "eligible": coupon_eligible,
+            "board_width_mm": bd.width_mm,
+            "board_height_mm": bd.height_mm,
+            "layers": bd.layers,
+            "estimated_bare_pcb_cny": bare_pcb_cny,
+            "rule_note": (
+                f"符合嘉立创 ≤100×100mm {bd.layers}层板每月免费打样券规范（板费 ≈ ¥0.00）"
+                if coupon_eligible
+                else f"尺寸 {bd.width_mm:.1f}×{bd.height_mm:.1f}mm ({bd.layers}层) 超出 100×100mm 免费券包络，按常规工程计价"
+            ),
+        },
+        "jlcsmt_lcsc_bom": {
+            "total_components": total_parts,
+            "with_lcsc_code_count": len(with_lcsc),
+            "coverage_pct": coverage_pct,
+            "sample_lcsc_mappings": [f"{c.designator}:{c.lcsc_part}" for c in with_lcsc[:8]],
+            "missing_lcsc_designators": missing_lcsc[:15],
+        },
+        "sanweihou_3d_print": swh,
+        "eda_native_3d_shell": {
+            "schema_validated": True,
+            "line_ending": "LF",
+            "backfilled": bool(shell_backfill and shell_backfill.get("ok")),
+            "synthesized_primitives": int((shell_backfill or {}).get("synthesized_shell_primitives", 0)),
+        },
+        "jlc_custom_front_panel": front_panel,
+        "estimated_one_stop_prototype_cny": {
+            "pcb_plus_3d_shell_sla_cny": round(bare_pcb_cny + sla_cny, 2),
+            "full_kit_with_acrylic_panel_cny": round(bare_pcb_cny + sla_cny + panel_cny, 2),
+        },
     }

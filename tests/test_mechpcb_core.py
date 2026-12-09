@@ -10,15 +10,36 @@ from __future__ import annotations
 from pathlib import Path
 import io
 import json
+import subprocess
+import zipfile
 import pytest
 from build123d import Align, Box, Location
 
-from mechpcb.deliverable_packager import _decode_jlc_csv_bytes, synthesize_native_shell_records_into_epcb2
+from mechpcb.deliverable_packager import (
+    _decode_jlc_csv_bytes,
+    evaluate_jlc_ecosystem_readiness,
+    export_jlc_acrylic_front_panel,
+    synthesize_native_shell_records_into_epcb2,
+)
 from mechpcb.diagnostics import check_physical_feasibility, diagnose_assembly_traps
-from mechpcb.ecad_bridge import _classify_component, _estimate_power_mw, _parse_polyline_bbox_mil, _transform_fp_bbox_mil
+from mechpcb.ecad_bridge import (
+    _classify_component,
+    _detect_connector_subtype,
+    _estimate_power_mw,
+    _extract_lcsc_part_code,
+    _parse_polyline_bbox_mil,
+    _transform_fp_bbox_mil,
+)
+from mechpcb.epro2_importer import resolve_project_to_ascii_eprj3, unpack_epro2_to_eprj3
 from mechpcb.eval_harness import normalize_vendor_slug
-from mechpcb.interference_solver import _safe_intersect_volume, evaluate_interferences
-from mechpcb.mcad_generator import build_enclosure_solids, estimate_sanweihou_print_cost, generate_enclosure, is_keyswitch_socket
+from mechpcb.interference_solver import _propose_escape_vector, _safe_intersect_volume, evaluate_interferences
+from mechpcb.mcad_generator import (
+    CONNECTOR_CUTOUT_PROFILES,
+    build_enclosure_solids,
+    estimate_sanweihou_print_cost,
+    generate_enclosure,
+    is_keyswitch_socket,
+)
 from mechpcb.mcp_server import _read_next_message, _write_message, build_mcp_client_config, handle_jsonrpc_message
 from mechpcb.schema import BoardOutlineSpec, ComponentSpec, EnclosureParams, MecadIR, MountingHoleSpec, Transform2DTo3D
 from mechpcb.webgl_exporter import export_ir_scene_to_webgl
@@ -444,12 +465,14 @@ def test_mcp_server_jsonrpc_lifecycle_and_diagnostics_tool(tmp_path: Path) -> No
     tool_names = {t["name"] for t in list_resp["result"]["tools"]}
     assert {
         "mechpcb_doctor",
+        "mechpcb_import_epro2",
         "mechpcb_extract_ir",
         "mechpcb_diagnose_feasibility_and_traps",
         "mechpcb_generate_enclosure",
         "mechpcb_check_3d_collision",
         "mechpcb_apply_surgical_eco",
         "mechpcb_pack_and_backfill",
+        "mechpcb_export_front_panel",
         "mechpcb_run_closed_loop_pipeline",
     } == tool_names
 
@@ -514,3 +537,303 @@ def test_webgl_exporter_tessellates_brep_and_collision_volumes() -> None:
     sc_after = export_ir_scene_to_webgl(ir_clean, mcad_1, highlight_collisions=True)
     assert sc_after["has_clash"] is False
     assert "clash" not in {p["role"] for p in sc_after["parts"]}
+
+
+def test_epro2_chinese_spaced_path_lossless_unpack_and_lf_normalization(tmp_path: Path) -> None:
+    cn_dir = tmp_path / "立创开源 中文工程 V1"
+    cn_dir.mkdir(parents=True, exist_ok=True)
+    epro2_file = cn_dir / "智能温控面板 V0.4.epro2"
+
+    epru_stream = "\r\n".join(
+        [
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"BOARD","client":"1f0f511a4641034c","uuid":"b1ace96648894616"}|',
+            '{"type":"META","id":"META","ticket":2}||{"title":"Board1"}|',
+            '{"type":"DOCHEAD","ticket":3}||{"docType":"SCH","client":"1f0f511a4641034c","uuid":"a1ace96648894616"}|',
+            '{"type":"META","id":"META","ticket":4}||{"title":"Schematic1","board":"b1ace96648894616"}|',
+            '{"type":"DOCHEAD","ticket":5}||{"docType":"SCH_PAGE","client":"1f0f511a4641034c","uuid":"81ace96648894616"}|',
+            '{"type":"META","id":"META","ticket":6}||{"title":"P1","schematic":"a1ace96648894616"}|',
+            '{"type":"CANVAS","id":"CANVAS","ticket":7}||{"originX":0,"originY":0}|',
+            '{"type":"DOCHEAD","ticket":8}||{"docType":"PCB","client":"1f0f511a4641034c","uuid":"91ace96648894616"}|',
+            '{"type":"META","id":"META","ticket":9}||{"title":"PCB1","board":"b1ace96648894616"}|',
+            '{"type":"POLY","id":"16b7c4a1e9d2b6f8","ticket":10}||{"layerId":11,"path":[["CIRCLE",1000,1000,800]]}',
+        ]
+    )
+    with zipfile.ZipFile(epro2_file, "w") as zf:
+        zf.writestr("project.epru", epru_stream)
+
+    out_ascii = tmp_path / "ascii_out"
+    eprj3_path = unpack_epro2_to_eprj3(epro2_file, out_dir=out_ascii / "unpacked_proj")
+    assert eprj3_path.is_file()
+    assert all(ord(ch) < 128 and ch != " " for ch in eprj3_path.as_posix())
+
+    epcb2_files = list((eprj3_path.parent / "pcb").glob("*.epcb2"))
+    assert len(epcb2_files) == 1
+    raw_epcb2 = epcb2_files[0].read_bytes()
+    assert b"\r\n" not in raw_epcb2
+    lines = raw_epcb2.decode("utf-8").split("\n")
+    assert lines[0].endswith("|")
+    assert not lines[-1].endswith("|")
+
+    # Also test transparent resolution via `resolve_project_to_ascii_eprj3`
+    auto_eprj3 = resolve_project_to_ascii_eprj3(epro2_file, cache_root=out_ascii / "cache")
+    assert auto_eprj3.is_file()
+    assert all(ord(ch) < 128 and ch != " " for ch in auto_eprj3.as_posix())
+
+
+def test_official_easyeda_format_validate_js_and_strict_lf_compliance(tmp_path: Path) -> None:
+    ir = _sample_ir(topology="flange_mount")
+    mcad_dir = tmp_path / "mcad_val"
+    manifest = generate_enclosure(ir, mcad_dir)
+
+    epcb2 = tmp_path / "PCB_Validate.epcb2"
+    epcb2.write_text(
+        '{"type":"DOCHEAD","ticket":1}||{"docType":"PCB","client":"1f0f511a4641034c","uuid":"91ace96648894616"}|\r\n'
+        '{"type":"POLY","ticket":2,"id":"16b7c4a1e9d2b6f8"}||{"layerId":11,"path":[["R",0,1417.32,1968.5,1417.32,0,118.11]]}\r\n',
+        encoding="utf-8",
+    )
+    synthesize_native_shell_records_into_epcb2(epcb2, ir, manifest)
+
+    raw_bytes = epcb2.read_bytes()
+    assert b"\r\n" not in raw_bytes, ".epcb2 MUST strictly use LF (\\n), never CRLF"
+
+    synth_records: list[str] = []
+    for ln in raw_bytes.decode("utf-8").split("\n"):
+        outer = json.loads(ln.rstrip("|").split("||")[0])
+        inner = json.loads(ln.rstrip("|").split("||")[1])
+        if outer.get("type") in ("SHELL", "BOSS", "CREASE", "SHELL_ENTITY"):
+            assert isinstance(inner["groupId"], str) and inner["groupId"] == ""
+            assert "zIndex" in inner
+            synth_records.append(ln)
+
+    assert len(synth_records) >= 14
+
+    # Also verify all archived backfilled `.epcb2` files in `examples/` are strict LF & schema-valid
+    archived_epcb2s = [
+        REPO_ROOT / "examples/case01_555_breathing/iter1_eco_resolved/breathing-led-555/pcb/PCB1.epcb2",
+        REPO_ROOT / "examples/case02_oled_control_panel/eprj3_with_3d_shell/oled-control-panel/pcb/PCB1.epcb2",
+        REPO_ROOT / "examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/trap-control-board/pcb/PCB1.epcb2",
+    ]
+    for arch_p in archived_epcb2s:
+        arch_raw = arch_p.read_bytes()
+        assert b"\r\n" not in arch_raw, f"CRLF found in archived {arch_p}"
+        for ln in arch_raw.decode("utf-8").split("\n"):
+            if "||" not in ln:
+                continue
+            h_part, b_part = ln.split("||", 1)
+            outer = json.loads(h_part)
+            if outer.get("type") in ("SHELL", "BOSS", "CREASE", "SHELL_ENTITY"):
+                b_clean = b_part[:-1] if b_part.endswith("|") else b_part
+                inner = json.loads(b_clean)
+                assert inner["groupId"] == "" and "zIndex" in inner
+                synth_records.append(ln)
+
+    validate_js = Path("C:/Users/Administrator/.gemini/config/skills/easyeda-format-skill/validate.js")
+    if validate_js.is_file():
+        records_json_file = tmp_path / "synth_records_to_validate.json"
+        records_json_file.write_text(json.dumps(synth_records), encoding="utf-8", newline="\n")
+        js_check = (
+            "const fs = require('fs');"
+            f"const v = require({json.dumps(validate_js.as_posix())});"
+            "const lines = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));"
+            "const bad = [];"
+            "for (const ln of lines) {"
+            "  const i = ln.indexOf('||');"
+            "  const outer = JSON.parse(ln.slice(0, i));"
+            "  const bRaw = ln.slice(i + 2);"
+            "  const inner = JSON.parse(bRaw.endsWith('|') ? bRaw.slice(0, -1) : bRaw);"
+            "  const r1 = v.validateOuter(outer);"
+            "  const r2 = v.validateFormat(outer.type, inner, 'PCB');"
+            "  if (!r1.valid || !r2.valid) bad.push({type: outer.type, e1: r1.errors, e2: r2.errors});"
+            "}"
+            "if (bad.length) { console.error(JSON.stringify(bad)); process.exit(1); }"
+        )
+        proc = subprocess.run(
+            ["node", "-e", js_check, records_json_file.as_posix()],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"Official validate.js failed: {proc.stderr}"
+
+
+@pytest.mark.parametrize("subtype", sorted(CONNECTOR_CUTOUT_PROFILES.keys()))
+def test_all_eight_edge_connector_cutout_profiles_and_plug_sweeps(subtype: str) -> None:
+    ir = _sample_ir(topology="standard")
+    prof = CONNECTOR_CUTOUT_PROFILES[subtype]
+    port = ir.components[0]
+    port.designator = "J_PORT"
+    port.category = "usb_c" if subtype == "usb_c" else "connector"
+    port.connector_subtype = subtype
+    port.height_mm = max(2.2, prof["open_h"] - 0.4)
+    port.bbox_max_mm[2] = 1.6 + port.height_mm
+
+    built = build_enclosure_solids(ir)
+    assert built["bottom_shell"].is_valid
+    assert built["top_shell"].is_valid
+    assert "J_PORT" in built["plug_sweeps"]
+    sweep = built["plug_sweeps"]["J_PORT"]
+    assert _safe_intersect_volume(built["top_shell"], sweep) == 0.0
+    assert _safe_intersect_volume(built["bottom_shell"], sweep) == 0.0
+
+
+def test_lcsc_part_code_and_connector_subtype_detection() -> None:
+    assert _extract_lcsc_part_code({"Supplier Part": "C2765186"}) == "C2765186"
+    assert _extract_lcsc_part_code({"BOM_Supplier Part": "立创商城 C965812 现货"}) == "C965812"
+    assert _detect_connector_subtype("J1", "RJ45_HR911105A", "Ethernet", "connector") == "rj45"
+    assert _detect_connector_subtype("DC1", "DC-005-2.0", "12V_IN", "connector") == "dc_jack"
+    assert _detect_connector_subtype("TF1", "TF-01A_MICROSD", "SD_SLOT", "connector") == "sd_card"
+    assert _detect_connector_subtype("CN1", "CONN-TH_KF301-2P", "OUT", "connector") == "terminal_block"
+    assert _detect_connector_subtype("PJ1", "AUDIO-PJ-320A", "LINE_OUT", "connector") == "audio_jack"
+
+
+def test_true_circular_board_cylindrical_shell_watertight_and_zero_collision(tmp_path: Path) -> None:
+    ir = _sample_ir(topology="standard", fastening="screw_boss")
+    ir.board = BoardOutlineSpec(
+        min_x_mm=0.0,
+        min_y_mm=0.0,
+        max_x_mm=50.0,
+        max_y_mm=50.0,
+        width_mm=50.0,
+        height_mm=50.0,
+        thickness_mm=1.6,
+        corner_radius_mm=25.0,
+        layers=2,
+        shape_kind="circle",
+    )
+    ir.mounting_holes = [
+        MountingHoleSpec("MH1", 10.0, 25.0, 10.0, 25.0, 2.7, 4.4, "M2.5", 10.0),
+        MountingHoleSpec("MH2", 40.0, 25.0, 40.0, 25.0, 2.7, 4.4, "M2.5", 10.0),
+    ]
+    # Keep components inside R=25mm circle centered at (25, 25)
+    ir.components = [
+        c for c in ir.components if c.designator in ("U1", "SW1")
+    ]
+    for c in ir.components:
+        c.x_mm = c.step_x_mm = 25.0
+        c.y_mm = c.step_y_mm = 16.0 if c.designator == "U1" else 34.0
+        c.bbox_min_mm = [c.step_x_mm - 2.5, c.step_y_mm - 2.5, 1.6]
+        c.bbox_max_mm = [c.step_x_mm + 2.5, c.step_y_mm + 2.5, 1.6 + c.height_mm]
+
+    manifest = generate_enclosure(ir, tmp_path / "circle_mcad")
+    assert manifest["bottom_valid"] is True
+    assert manifest["top_valid"] is True
+    built = build_enclosure_solids(ir)
+    assert _safe_intersect_volume(built["top_shell"], built["bottom_shell"]) == 0.0
+
+    epcb2 = tmp_path / "Circle.epcb2"
+    epcb2.write_text(
+        '{"type":"DOCHEAD","ticket":1}||{"docType":"PCB","client":"1f0f511a4641034c","uuid":"91ace96648894616"}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    synthesize_native_shell_records_into_epcb2(epcb2, ir, manifest)
+    shell_line = next(
+        ln for ln in epcb2.read_text(encoding="utf-8").splitlines() if '"type":"SHELL"' in ln
+    )
+    shell_body = json.loads(shell_line.rstrip("|").split("||")[1])
+    assert shell_body["path"][0][0] == "CIRCLE"
+
+
+def test_2d_8_direction_eco_escape_solver_avoids_blocked_primary_axis() -> None:
+    ir = _sample_ir()
+    # Place C_CORNER overlapping MH3 (45.5, 31.5)
+    c_corner = ComponentSpec(
+        designator="C_CORNER",
+        primitive_id="id_cc",
+        package="C0805",
+        value="10uF",
+        category="capacitor",
+        layer="top",
+        x_mm=43.2,
+        y_mm=31.5,
+        step_x_mm=43.2,
+        step_y_mm=31.5,
+        rotation_deg=0.0,
+        body_width_mm=2.0,
+        body_length_mm=1.4,
+        height_mm=1.25,
+        bbox_min_mm=[42.2, 30.8, 1.6],
+        bbox_max_mm=[44.2, 32.2, 2.85],
+    )
+    ir.components.append(c_corner)
+    # Unobstructed: primary interior orthogonal axis (-X) succeeds directly with dy == 0
+    _, dx_free, dy_free = _propose_escape_vector(c_corner, ir)
+    assert dx_free < -0.5
+    assert dy_free == pytest.approx(0.0)
+
+    # Now block the -X corridor at (40.5, 31.5) with an adjacent IC so 1D X-push would collide!
+    u_block = ComponentSpec(
+        designator="U_BLOCK",
+        primitive_id="id_ub",
+        package="SOIC-8",
+        value="NE555",
+        category="ic",
+        layer="top",
+        x_mm=40.2,
+        y_mm=31.5,
+        step_x_mm=40.2,
+        step_y_mm=31.5,
+        rotation_deg=0.0,
+        body_width_mm=3.6,
+        body_length_mm=4.8,
+        height_mm=1.75,
+        bbox_min_mm=[38.4, 29.1, 1.6],
+        bbox_max_mm=[42.0, 33.9, 3.35],
+        locked=True,
+    )
+    ir.components.append(u_block)
+    cause, dx_esc, dy_esc = _propose_escape_vector(c_corner, ir)
+    assert "MH3" in cause
+    # 2D 8-direction optimizer escapes along -Y / diagonal into clear board interior!
+    assert dy_esc < -1.0
+
+
+def test_jlc_ecosystem_6in1_audit_and_acrylic_front_panel_dxf_svg(tmp_path: Path) -> None:
+    ir = _sample_ir()
+    ir.components[0].lcsc_part = "C2765186"
+    ir.components[1].lcsc_part = "C16580"
+    ir.components.append(
+        ComponentSpec(
+            designator="OLED1",
+            primitive_id="id_oled",
+            package="OLED_096",
+            value="SSD1306",
+            category="oled_display",
+            layer="top",
+            x_mm=25.0,
+            y_mm=18.0,
+            step_x_mm=25.0,
+            step_y_mm=18.0,
+            rotation_deg=0.0,
+            body_width_mm=27.0,
+            body_length_mm=27.0,
+            height_mm=3.8,
+            bbox_min_mm=[11.5, 4.5, 1.6],
+            bbox_max_mm=[38.5, 31.5, 5.4],
+            lcsc_part="C5248090",
+        )
+    )
+    mcad_m = generate_enclosure(ir, tmp_path / "mcad_eco")
+    panel = export_jlc_acrylic_front_panel(ir, tmp_path / "panel_out")
+    assert panel["ok"] is True
+    assert panel["mounting_hole_count"] == 4
+    assert panel["transparent_window_count"] >= 1
+    assert panel["laser_cutout_count"] >= 1
+
+    dxf_bytes = Path(panel["dxf_path"]).read_bytes()
+    assert b"\r\n" not in dxf_bytes
+    dxf_txt = dxf_bytes.decode("utf-8")
+    assert "$INSUNITS\n70\n4" in dxf_txt
+    assert "WINDOWS" in dxf_txt and "CUTOUTS" in dxf_txt and "OUTLINE" in dxf_txt
+    assert Path(panel["svg_path"]).is_file()
+
+    audit = evaluate_jlc_ecosystem_readiness(ir, mcad_m, front_panel=panel)
+    assert audit["jlcpcb_free_coupon"]["eligible"] is True
+    assert audit["jlcpcb_free_coupon"]["estimated_bare_pcb_cny"] == 0.0
+    assert audit["jlcsmt_lcsc_bom"]["with_lcsc_code_count"] == 3
+    assert audit["estimated_one_stop_prototype_cny"]["full_kit_with_acrylic_panel_cny"] > 15.0
+
+    # Verify oversized board (>100mm) is flagged as ineligible for free prototype coupon
+    ir.board.width_mm = 125.0
+    audit_big = evaluate_jlc_ecosystem_readiness(ir, mcad_m, front_panel=panel)
+    assert audit_big["jlcpcb_free_coupon"]["eligible"] is False

@@ -120,7 +120,10 @@ def run_vendor_eval_suite(
     try:
         has_vis = any(s.get("status") == "alive" and not s.get("headless", True) for s in drv.list_sessions())
         if not has_vis:
-            eprj_seed = drv.find_eprj3(c01_proj).as_posix()
+            eprj_seed_orig = drv.find_eprj3(c01_proj)
+            warm_dir = work_dir / "_warm_host" / eprj_seed_orig.parent.name
+            shutil.copytree(eprj_seed_orig.parent, warm_dir)
+            eprj_seed = (warm_dir / eprj_seed_orig.name).as_posix()
             temp_host_sid = drv._run_json(
                 ["open", "--path", eprj_seed, "--headless", "false"], timeout_sec=60.0
             )["value"]["sessionId"]
@@ -329,10 +332,10 @@ def run_vendor_eval_suite(
     }
 
     (vendor_dir / "eval_record.json").write_text(
-        json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     summary_md_path = vendor_dir / "EVAL_SUMMARY.md"
-    summary_md_path.write_text(_render_vendor_markdown(record), encoding="utf-8")
+    summary_md_path.write_text(_render_vendor_markdown(record), encoding="utf-8", newline="\n")
 
     runbook_path = eval_base / "VENDOR_MATRIX_AND_RUNBOOK.md"
     if runbook_path.is_file() and all_passed:
@@ -470,4 +473,4 @@ def _update_runbook_table(
             replaced_bullet = True
 
         new_lines.append(line)
-    runbook_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    runbook_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8", newline="\n")
