@@ -55,7 +55,7 @@ class BoardOutlineSpec:
     thickness_mm: float = 1.6
     corner_radius_mm: float = 0.0
     layers: int = 2
-    shape_kind: str = "rect"  # "rect" | "rounded_rect" | "polygon"
+    shape_kind: str = "rect"  # "rect" | "rounded_rect" | "circle" | "polygon"
     vertices_mm: list[list[float]] = field(default_factory=list)
 
 
@@ -95,6 +95,8 @@ class ComponentSpec:
     power_mw: float = 0.0
     replaceable_low_profile_h_mm: float | None = None
     locked: bool = False
+    lcsc_part: str = ""
+    connector_subtype: str = ""
 
 
 @dataclass
@@ -143,7 +145,7 @@ class MecadIR:
     mounting_holes: list[MountingHoleSpec] = field(default_factory=list)
     components: list[ComponentSpec] = field(default_factory=list)
     enclosure_params: EnclosureParams = field(default_factory=EnclosureParams)
-    schema_version: str = "mechpcb_ir/0.3"
+    schema_version: str = "mechpcb_ir/0.4"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -151,7 +153,7 @@ class MecadIR:
     def save(self, path: str | Path) -> Path:
         out = Path(path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+        out.write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         return out
 
     @classmethod

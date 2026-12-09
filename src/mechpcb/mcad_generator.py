@@ -46,6 +46,51 @@ from build123d import (
 from mechpcb.schema import BoardOutlineSpec, ComponentSpec, MecadIR
 
 
+# Standardized 3D opening + external plug overmould recess + free tongue specs (mm) across 8 JLC connector families
+CONNECTOR_CUTOUT_PROFILES: dict[str, dict[str, float]] = {
+    "usb_c":          {"open_w": 9.6,  "open_h": 3.8,  "rec_w": 12.8, "rec_h": 7.0,  "port_wall": 1.0, "free_tongue": 1.65, "corner_r": 1.5},
+    "micro_usb":      {"open_w": 8.4,  "open_h": 3.4,  "rec_w": 11.4, "rec_h": 6.4,  "port_wall": 1.0, "free_tongue": 1.50, "corner_r": 1.2},
+    "usb_a":          {"open_w": 14.4, "open_h": 7.0,  "rec_w": 17.2, "rec_h": 9.6,  "port_wall": 1.2, "free_tongue": 2.00, "corner_r": 0.8},
+    "dc_jack":        {"open_w": 9.4,  "open_h": 11.0, "rec_w": 12.0, "rec_h": 12.6, "port_wall": 1.2, "free_tongue": 2.20, "corner_r": 2.0},
+    "audio_jack":     {"open_w": 6.4,  "open_h": 6.4,  "rec_w": 9.6,  "rec_h": 9.6,  "port_wall": 1.1, "free_tongue": 1.80, "corner_r": 2.8},
+    "rj45":           {"open_w": 16.4, "open_h": 13.8, "rec_w": 18.6, "rec_h": 15.8, "port_wall": 1.4, "free_tongue": 2.50, "corner_r": 0.8},
+    "sd_card":        {"open_w": 12.6, "open_h": 2.4,  "rec_w": 15.2, "rec_h": 5.2,  "port_wall": 1.0, "free_tongue": 1.40, "corner_r": 0.6},
+    "terminal_block": {"open_w": 8.0,  "open_h": 6.5,  "rec_w": 10.0, "rec_h": 8.2,  "port_wall": 1.4, "free_tongue": 2.50, "corner_r": 0.8},
+}
+
+
+def resolve_edge_connector_profile(comp: ComponentSpec, ep_params: Any = None) -> dict[str, float] | None:
+    """Return 3D cutout & overmould recess profile dict if `comp` is a supported board-edge port."""
+    sub = (comp.connector_subtype or "").strip().lower()
+    if comp.category == "usb_c":
+        sub = "usb_c"
+    elif comp.category == "connector" and comp.edge_facing is not None and not sub:
+        # Infer from package/value even on legacy IR JSONs without explicit connector_subtype
+        text = f"{comp.designator} {comp.package} {comp.value}".upper()
+        for key, tokens in (
+            ("micro_usb", ("MICRO-USB", "MICRO_USB", "USB-MICRO")),
+            ("usb_a", ("USB-A", "USB_A", "USBA")),
+            ("dc_jack", ("DC-005", "DC005", "BARREL", "DC_JACK")),
+            ("audio_jack", ("PJ-320", "PJ320", "AUDIO", "3.5MM")),
+            ("rj45", ("RJ45", "8P8C", "HR911105", "ETHERNET")),
+            ("sd_card", ("MICROSD", "TF-", "TF_", "SD-CARD")),
+            ("terminal_block", ("KF301", "KF128", "XH2.54", "PH2.0", "TERMINAL", "JST")),
+        ):
+            if any(tk in text for tk in tokens):
+                sub = key
+                break
+    if not sub or sub not in CONNECTOR_CUTOUT_PROFILES:
+        return None
+    prof = dict(CONNECTOR_CUTOUT_PROFILES[sub])
+    if sub == "usb_c" and ep_params is not None:
+        prof["open_w"] = float(ep_params.usbc_opening_w_mm)
+        prof["open_h"] = float(ep_params.usbc_opening_h_mm)
+        prof["rec_w"] = float(ep_params.usbc_recess_w_mm)
+        prof["rec_h"] = float(ep_params.usbc_recess_h_mm)
+        prof["port_wall"] = float(ep_params.usbc_port_wall_max_mm)
+    return prof
+
+
 def estimate_sanweihou_print_cost(bottom_volume_mm3: float, top_volume_mm3: float) -> dict[str, float]:
     """Estimate JLCPCB Sanweihou (嘉立创三维猴) 3D printing mass (g) and reference prototyping cost (CNY)."""
     total_cm3 = max(0.0, (float(bottom_volume_mm3) + float(top_volume_mm3)) / 1000.0)
@@ -84,7 +129,9 @@ def compute_effective_shell_board(ir: MecadIR) -> tuple[BoardOutlineSpec, float]
 
     interior_comps: list[ComponentSpec] = []
     for c in ir.components:
-        if c.category == "usb_c" or (c.category == "button" and c.edge_facing is not None):
+        if c.category == "usb_c" or resolve_edge_connector_profile(c) is not None or (
+            c.category == "button" and c.edge_facing is not None
+        ):
             continue
         interior_comps.append(c)
         min_x = min(min_x, c.bbox_min_mm[0])
@@ -142,6 +189,14 @@ def _conformal_prism(
     corner_r_mm: float,
 ) -> Part:
     """Extrude a 2D board footprint expanded outward by `expand_mm` across `z in [z_min, z_min+height]`."""
+    if bd.shape_kind == "circle":
+        bcx = 0.5 * (bd.min_x_mm + bd.max_x_mm)
+        bcy = 0.5 * (bd.min_y_mm + bd.max_y_mm)
+        rad = max(2.0, 0.5 * max(bd.width_mm, bd.height_mm) + expand_mm)
+        return Cylinder(
+            rad, height, align=(Align.CENTER, Align.CENTER, Align.MIN)
+        ).move(Location((bcx, bcy, z_min)))
+
     if bd.shape_kind == "polygon" and len(bd.vertices_mm) >= 4:
         try:
             pts = [(float(v[0]), float(v[1])) for v in bd.vertices_mm]
@@ -184,6 +239,7 @@ def _usb_cutters_for_component(
     open_h: float,
     rec_w: float,
     rec_h: float,
+    free_tongue_mm: float = 1.65,
 ) -> tuple[Part, Part, Part]:
     """Build `(through_opening, overmould_recess, plug_insertion_sweep)` solids in 3D STEP frame.
 
@@ -217,12 +273,21 @@ def _usb_cutters_for_component(
 
     recess_depth = max(0.2, wall_mm - port_wall_mm) + 2.5
     plug_len = 22.0
-    max_free_tongue_outside_mouth = 1.65  # mm: 6.65mm USB-C tongue minus 5.0mm mating engagement
+    max_free_tongue_outside_mouth = free_tongue_mm
+    plug_overmould_w = max(2.4, rec_w - 0.60)
+    plug_overmould_h = max(1.8, rec_h - 0.50)
+    tongue_w = max(1.2, open_w - 1.20)
+    tongue_h = max(1.0, open_h - 1.20)
+    max_wall_before_shoulder = max(0.45, max_free_tongue_outside_mouth - 0.03)
 
     if facing == "left":
         inner_wall_x = board_min_x - clear_xy_mm
         inset = max(0.0, comp.bbox_min_mm[0] - board_min_x)
-        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        eff_port_wall = (
+            max(0.35, min(port_wall_mm, max_wall_before_shoulder - clear_xy_mm - inset))
+            if inset <= 1.15
+            else port_wall_mm
+        )
         recess_stop_x = inner_wall_x - eff_port_wall
         if comp.locked:
             recess_stop_x = max(recess_stop_x, comp.bbox_min_mm[0] - 1.50)
@@ -237,17 +302,21 @@ def _usb_cutters_for_component(
         # Required overmould front face X when cable plug is fully mated into `comp`!
         required_overmould_front_x = comp.bbox_min_mm[0] - max_free_tongue_outside_mouth
         overmould_sweep = Box(
-            plug_len, 12.2, 6.5, align=(Align.MAX, Align.CENTER, Align.CENTER)
+            plug_len, plug_overmould_w, plug_overmould_h, align=(Align.MAX, Align.CENTER, Align.CENTER)
         ).move(Location((required_overmould_front_x, cy, cz)))
         tongue_sweep = Box(
-            max_free_tongue_outside_mouth - 0.10, 8.4, 2.6, align=(Align.MIN, Align.CENTER, Align.CENTER)
+            max(0.2, max_free_tongue_outside_mouth - 0.10), tongue_w, tongue_h, align=(Align.MIN, Align.CENTER, Align.CENTER)
         ).move(Location((required_overmould_front_x, cy, cz)))
         return (opening, recess, overmould_sweep.fuse(tongue_sweep))
 
     if facing == "right":
         inner_wall_x = board_max_x + clear_xy_mm
         inset = max(0.0, board_max_x - comp.bbox_max_mm[0])
-        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        eff_port_wall = (
+            max(0.35, min(port_wall_mm, max_wall_before_shoulder - clear_xy_mm - inset))
+            if inset <= 1.15
+            else port_wall_mm
+        )
         recess_stop_x = inner_wall_x + eff_port_wall
         if comp.locked:
             recess_stop_x = min(recess_stop_x, comp.bbox_max_mm[0] + 1.50)
@@ -260,17 +329,21 @@ def _usb_cutters_for_component(
         ).move(Location((recess_stop_x, cy, cz)))
         required_overmould_front_x = comp.bbox_max_mm[0] + max_free_tongue_outside_mouth
         overmould_sweep = Box(
-            plug_len, 12.2, 6.5, align=(Align.MIN, Align.CENTER, Align.CENTER)
+            plug_len, plug_overmould_w, plug_overmould_h, align=(Align.MIN, Align.CENTER, Align.CENTER)
         ).move(Location((required_overmould_front_x, cy, cz)))
         tongue_sweep = Box(
-            max_free_tongue_outside_mouth - 0.10, 8.4, 2.6, align=(Align.MAX, Align.CENTER, Align.CENTER)
+            max(0.2, max_free_tongue_outside_mouth - 0.10), tongue_w, tongue_h, align=(Align.MAX, Align.CENTER, Align.CENTER)
         ).move(Location((required_overmould_front_x, cy, cz)))
         return (opening, recess, overmould_sweep.fuse(tongue_sweep))
 
     if facing == "front":
         inner_wall_y = board_min_y - clear_xy_mm
         inset = max(0.0, comp.bbox_min_mm[1] - board_min_y)
-        eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+        eff_port_wall = (
+            max(0.35, min(port_wall_mm, max_wall_before_shoulder - clear_xy_mm - inset))
+            if inset <= 1.15
+            else port_wall_mm
+        )
         recess_stop_y = inner_wall_y - eff_port_wall
         if comp.locked:
             recess_stop_y = max(recess_stop_y, comp.bbox_min_mm[1] - 1.50)
@@ -283,13 +356,17 @@ def _usb_cutters_for_component(
         ).move(Location((cx, recess_stop_y, cz)))
         req_y = comp.bbox_min_mm[1] - max_free_tongue_outside_mouth
         overmould_sweep = Box(
-            12.2, plug_len, 6.5, align=(Align.CENTER, Align.MAX, Align.CENTER)
+            plug_overmould_w, plug_len, plug_overmould_h, align=(Align.CENTER, Align.MAX, Align.CENTER)
         ).move(Location((cx, req_y, cz)))
         return (opening, recess, overmould_sweep)
 
     inner_wall_y = board_max_y + clear_xy_mm
     inset = max(0.0, board_max_y - comp.bbox_max_mm[1])
-    eff_port_wall = max(0.35, min(port_wall_mm, 1.62 - clear_xy_mm - inset)) if inset <= 1.15 else port_wall_mm
+    eff_port_wall = (
+        max(0.35, min(port_wall_mm, max_wall_before_shoulder - clear_xy_mm - inset))
+        if inset <= 1.15
+        else port_wall_mm
+    )
     recess_stop_y = inner_wall_y + eff_port_wall
     if comp.locked:
         recess_stop_y = min(recess_stop_y, comp.bbox_max_mm[1] + 1.50)
@@ -302,7 +379,7 @@ def _usb_cutters_for_component(
     ).move(Location((cx, recess_stop_y, cz)))
     req_y = comp.bbox_max_mm[1] + max_free_tongue_outside_mouth
     overmould_sweep = Box(
-        12.2, plug_len, 6.5, align=(Align.CENTER, Align.MIN, Align.CENTER)
+        plug_overmould_w, plug_len, plug_overmould_h, align=(Align.CENTER, Align.MIN, Align.CENTER)
     ).move(Location((cx, req_y, cz)))
     return (opening, recess, overmould_sweep)
 
@@ -407,7 +484,8 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
     bot_floor_z = round(pcb_z0 - eff_bot_clear_mm, 3)
     ext_z0 = round(bot_floor_z - ep.wall_mm, 3)
 
-    usbc_parts = [c for c in ir.components if c.category == "usb_c"]
+    edge_ports = [c for c in ir.components if resolve_edge_connector_profile(c, ep) is not None]
+    usbc_parts = [c for c in edge_ports if c.category == "usb_c"] or edge_ports
     if usbc_parts:
         u0 = usbc_parts[0]
         u0_cz = round(0.5 * (u0.bbox_min_mm[2] + u0.bbox_max_mm[2]), 3)
@@ -695,7 +773,8 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
         cx = 0.5 * (comp.bbox_min_mm[0] + comp.bbox_max_mm[0])
         cy = 0.5 * (comp.bbox_min_mm[1] + comp.bbox_max_mm[1])
 
-        if comp.category == "usb_c":
+        conn_prof = resolve_edge_connector_profile(comp, ep)
+        if conn_prof is not None:
             opening, recess, sweep_solid = _usb_cutters_for_component(
                 comp=comp,
                 board_min_x=bd.min_x_mm,
@@ -704,11 +783,12 @@ def build_enclosure_solids(ir: MecadIR) -> dict[str, Any]:
                 board_max_y=bd.max_y_mm,
                 wall_mm=ep.wall_mm,
                 clear_xy_mm=ep.clearance_xy_mm,
-                port_wall_mm=ep.usbc_port_wall_max_mm,
-                open_w=ep.usbc_opening_w_mm,
-                open_h=ep.usbc_opening_h_mm,
-                rec_w=ep.usbc_recess_w_mm,
-                rec_h=ep.usbc_recess_h_mm,
+                port_wall_mm=conn_prof["port_wall"],
+                open_w=conn_prof["open_w"],
+                open_h=conn_prof["open_h"],
+                rec_w=conn_prof["rec_w"],
+                rec_h=conn_prof["rec_h"],
+                free_tongue_mm=conn_prof["free_tongue"],
             )
             bottom = bottom - opening - recess
             top = top - opening - recess
@@ -904,7 +984,7 @@ if __name__ == "__main__":
     manifest = generate_enclosure(ir, Path(__file__).parent)
     print("Generated enclosure artifacts:", manifest)
 '''
-    out_py.write_text(src, encoding="utf-8")
+    out_py.write_text(src, encoding="utf-8", newline="\n")
 
 
 def generate_enclosure(ir: MecadIR, out_dir: str | Path) -> dict[str, Any]:
@@ -976,6 +1056,6 @@ def generate_enclosure(ir: MecadIR, out_dir: str | Path) -> dict[str, Any]:
         "stackup": stackup,
     }
     (out_path / "mcad_manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     return manifest

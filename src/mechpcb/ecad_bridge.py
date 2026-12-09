@@ -160,7 +160,14 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     des = (designator or "").upper()
     pkg = (package or "").upper()
     val = (value or "").upper()
-    is_header_or_conn = any(k in pkg or k in val for k in ("HDR", "CONN", "WAFER", "XH", "PH", "PZ254", "FPC"))
+    is_header_or_conn = any(
+        k in pkg or k in val
+        for k in (
+            "HDR", "CONN", "WAFER", "XH", "PH", "PZ254", "FPC",
+            "DC-005", "DC005", "PJ-320", "PJ320", "RJ45", "8P8C",
+            "KF301", "KF128", "MICROSD", "TF-", "TF_", "USB",
+        )
+    )
     if (
         des.startswith("MH")
         or ("MOUNT" in pkg)
@@ -171,13 +178,13 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     if "OLED" in pkg or "OLED" in val or "SSD1306" in val or "LCD" in val or "TFT" in val or des.startswith(("OLED", "LCD", "DISP")):
         return "oled_display"
     if (
-        des.startswith("USB")
-        or "USB-C" in pkg
+        "USB-C" in pkg
         or "TYPE-C" in pkg
         or "USB_C" in pkg
-        or "USB-SMD" in pkg
         or "TYPE-6" in pkg
         or "USB-C" in val
+        or (des.startswith("USB") and not any(x in pkg or x in val for x in ("USB-A", "USB_A", "MICRO")))
+        or ("USB-SMD" in pkg and "MICRO" not in pkg)
     ):
         return "usb_c"
     if des.startswith(("SW", "KEY", "BTN")) or "SW_" in pkg or "SW-" in pkg or "KEY-" in pkg or "TACT" in pkg or "EC11" in pkg:
@@ -186,7 +193,7 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
         return "led"
     if des.startswith("D") and ("LED" in val or "CHRG" in val or "BREATH" in val or "PWR" in val or "STAT" in val):
         return "led"
-    if des.startswith(("J", "CN", "P")) or is_header_or_conn:
+    if des.startswith(("J", "CN", "P", "DC", "ETH", "TF", "SD", "USB")) or is_header_or_conn:
         return "connector"
     if any(k in val or k in pkg for k in ("TP4056", "AMS1117", "LDO", "BUCK", "MP1584", "SY8089", "SOT223")):
         return "power_ic"
@@ -199,6 +206,44 @@ def _classify_component(designator: str, package: str, value: str, drill_mm: flo
     if des.startswith("R"):
         return "resistor"
     return "other"
+
+
+def _detect_connector_subtype(designator: str, package: str, value: str, category: str) -> str:
+    """Identify specific mechanical cutout profile for board-edge connectors."""
+    if category == "usb_c":
+        return "usb_c"
+    if category != "connector":
+        return ""
+    text = f"{designator} {package} {value}".upper()
+    if any(k in text for k in ("MICRO-USB", "MICRO_USB", "USB-MICRO", "MICROUSB")):
+        return "micro_usb"
+    if any(k in text for k in ("USB-A", "USB_A", "USBA", "AF-")):
+        return "usb_a"
+    if any(k in text for k in ("DC-005", "DC005", "DC_005", "BARREL", "DC-JACK", "DC_JACK")):
+        return "dc_jack"
+    if any(k in text for k in ("PJ-320", "PJ320", "PJ-3", "AUDIO", "3.5MM", "EARPHONE")):
+        return "audio_jack"
+    if any(k in text for k in ("RJ45", "8P8C", "HR911105", "ETHERNET", "LAN")):
+        return "rj45"
+    if any(k in text for k in ("MICROSD", "TF-", "TF_", "TF_CARD", "SD-CARD", "SD_CARD")):
+        return "sd_card"
+    if any(k in text for k in ("KF301", "KF128", "XH2.54", "XH-", "PH2.0", "PH-", "TERMINAL", "JST")):
+        return "terminal_block"
+    return ""
+
+
+def _extract_lcsc_part_code(attrs: dict[str, Any]) -> str:
+    """Extract standard LCSC part code (`Cxxxxxx`) from component attributes if present."""
+    for key in ("Supplier Part", "LCSC Part Name", "LCSC", "Part Number"):
+        raw = str(attrs.get(key) or "").strip().upper()
+        m = re.search(r"\b(C\d{4,9})\b", raw)
+        if m:
+            return m.group(1)
+    for val in attrs.values():
+        m = re.search(r"\b(C\d{4,9})\b", str(val or "").upper())
+        if m:
+            return m.group(1)
+    return ""
 
 
 def _estimate_power_mw(category: str, package: str, value: str, explicit_mw: Any) -> float:
@@ -285,10 +330,24 @@ if (!pcbUuid) {
   if (pcbs && pcbs.length) pcbUuid = pcbs[0].uuid;
 }
 if (!pcbUuid) throw new Error('No PCB document found in .eprj3');
-await eda.dmt_EditorControl.openDocument(pcbUuid);
+let comps = null;
+try {
+  const probe = await eda.pcb_PrimitiveComponent.getAll();
+  if (Array.isArray(probe)) comps = probe;
+} catch (e) {}
+if (!comps) {
+  await eda.dmt_EditorControl.openDocument(pcbUuid);
+  for (let att = 0; att < 15; att++) {
+    try {
+      const cList = await eda.pcb_PrimitiveComponent.getAll();
+      if (Array.isArray(cList)) { comps = cList; break; }
+    } catch (e) {}
+    await sleep(250);
+  }
+}
+if (!comps) comps = await eda.pcb_PrimitiveComponent.getAll();
 
 const defaultHeights = __CLI__.args.defaultHeights || {};
-const comps = await eda.pcb_PrimitiveComponent.getAll();
 let modifiedAny = false;
 const liveComps = [];
 
@@ -463,7 +522,7 @@ def extract_mecad_ir(
     # Extract board outline, copper layer count, and placed component metadata from PCB main doc
     copper_layers = 0
     outline_bbox_mil = (0.0, 0.0, 2000.0, 1400.0)
-    closed_outline_polys: list[tuple[float, float, float, float, float, list[list[float]]]] = []
+    closed_outline_polys: list[tuple[float, float, float, float, float, list[list[float]], bool]] = []
     seg_outline_xs: list[float] = []
     seg_outline_ys: list[float] = []
     corner_r_mil = 0.0
@@ -491,7 +550,7 @@ def extract_mecad_ir(
                 and math.hypot(verts[0][0] - verts[-1][0], verts[0][1] - verts[-1][1]) <= 8.0
             )
             if is_closed and (bx2 - bx1) > 120.0 and (by2 - by1) > 120.0:
-                closed_outline_polys.append((bx1, by1, bx2, by2, cr, verts))
+                closed_outline_polys.append((bx1, by1, bx2, by2, cr, verts, head_tok == "CIRCLE"))
         elif rtype == "LINE" and int(b.get("layerId", 0)) == 11:
             for k_x, k_y in (("startX", "startY"), ("endX", "endY")):
                 if b.get(k_x) is not None and b.get(k_y) is not None:
@@ -521,6 +580,7 @@ def extract_mecad_ir(
             if pid and key:
                 comp_attrs.setdefault(pid, {})[key] = val
 
+    is_circle_outline = False
     if seg_outline_xs and seg_outline_ys:
         ox1, ox2 = min(seg_outline_xs), max(seg_outline_xs)
         oy1, oy2 = min(seg_outline_ys), max(seg_outline_ys)
@@ -537,6 +597,7 @@ def extract_mecad_ir(
             outline_bbox_mil = (best_closed[0], best_closed[1], best_closed[2], best_closed[3])
             corner_r_mil = best_closed[4]
             outline_verts_mil = best_closed[5]
+            is_circle_outline = bool(best_closed[6])
         elif ox2 > ox1 and oy2 > oy1:
             outline_bbox_mil = (ox1, oy1, ox2, oy2)
             corner_r_mil = 59.0  # Default R1.5mm conformal fillet on multi-segment outlines
@@ -565,6 +626,8 @@ def extract_mecad_ir(
         pads = fp_info.get("pads", [])
         max_drill_mm = max((mil_to_mm(p["drill_mil"]) for p in pads), default=0.0)
         cat = _classify_component(des, pkg_name, val_str, max_drill_mm, len(pads))
+        conn_sub = _detect_connector_subtype(des, pkg_name, val_str, cat)
+        lcsc_code = _extract_lcsc_part_code(attrs)
         nom_h = NOMINAL_HEIGHTS_MM.get(cat, 1.50)
         explicit_h = attrs.get("Height") or attrs.get("3D Model Height")
         h_mm = _parse_height_mm(explicit_h, nom_h)
@@ -588,6 +651,8 @@ def extract_mecad_ir(
                 "locked": bool(cbody.get("locked", False)),
                 "height_mm": h_mm,
                 "power_mw": power_mw,
+                "connector_subtype": conn_sub,
+                "lcsc_part": lcsc_code,
             }
         )
 
@@ -647,6 +712,10 @@ return btoa(bin);
             item["layer_id"] = int(live["layer"])
             item["locked"] = bool(live["locked"])
             op = live.get("otherProperty") or {}
+            if op.get("Supplier Part") and not item.get("lcsc_part"):
+                m_lc = re.search(r"\b(C\d{4,9})\b", str(op["Supplier Part"]).upper())
+                if m_lc:
+                    item["lcsc_part"] = m_lc.group(1)
             if op.get("Height"):
                 item["height_mm"] = _parse_height_mm(op["Height"], item["height_mm"])
             if op.get("MechPCB_LowProfileSwap"):
@@ -844,6 +913,8 @@ return btoa(bin);
                 power_mw=item["power_mw"],
                 replaceable_low_profile_h_mm=None,
                 locked=item["locked"],
+                lcsc_part=item.get("lcsc_part", ""),
+                connector_subtype=item.get("connector_subtype", ""),
             )
         )
 
@@ -949,7 +1020,13 @@ return btoa(bin);
         transform.rms_error_mm = round(math.sqrt(sum(sq_errors) / len(sq_errors)), 5)
 
     corner_r_mm = mil_to_mm(corner_r_mil)
-    if len(verts_mm) > 5 and corner_r_mm == 0.0:
+    min_board_dim = min(board_bb.size.X, board_bb.size.Y)
+    if is_circle_outline or (
+        corner_r_mm >= 0.47 * min_board_dim
+        and abs(board_bb.size.X - board_bb.size.Y) <= max(0.8, 0.06 * min_board_dim)
+    ):
+        shape_kind = "circle"
+    elif len(verts_mm) > 5 and corner_r_mm == 0.0:
         shape_kind = "polygon"
     elif corner_r_mm > 0.05:
         shape_kind = "rounded_rect"
@@ -1014,6 +1091,13 @@ if (!pcbUuid) {
   if (pcbs && pcbs.length) pcbUuid = pcbs[0].uuid;
 }
 const pcbTab = await eda.dmt_EditorControl.openDocument(pcbUuid);
+for (let att = 0; att < 15; att++) {
+  try {
+    const cList = await eda.pcb_PrimitiveComponent.getAll();
+    if (Array.isArray(cList)) break;
+  } catch (e) {}
+  await sleep(250);
+}
 
 const moves = __CLI__.args.moves || [];
 const ecoLogs = [];
@@ -1323,12 +1407,39 @@ for (const mv of moves) {
     }
   }
 
+  // Nudge matching component designator silkscreen away from exposed copper pads if overlapping
+  let silkscreenCleared = false;
+  try {
+    if (eda.pcb_PrimitiveString && eda.pcb_PrimitiveString.getAll) {
+      const strs = await eda.pcb_PrimitiveString.getAll();
+      for (const st of (Array.isArray(strs) ? strs : [])) {
+        const txt = st.getState_Text ? st.getState_Text() : '';
+        const sLayer = st.getState_Layer ? st.getState_Layer() : 0;
+        if (txt !== mv.designator || (sLayer !== 3 && sLayer !== 4)) continue;
+        const sx = st.getState_X ? st.getState_X() : newX;
+        const sy = st.getState_Y ? st.getState_Y() : newY;
+        const hitsPad = padObstacles.some((ob) => Math.hypot(sx - ob.x, sy - ob.y) < ob.radius + 14);
+        if (hitsPad && eda.pcb_PrimitiveString.modify) {
+          for (const [ox, oy] of [[0, 55], [0, -55], [60, 0], [-60, 0], [50, 50], [-50, 50]]) {
+            const cx = newX + ox, cy = newY + oy;
+            if (!padObstacles.some((ob) => Math.hypot(cx - ob.x, cy - ob.y) < ob.radius + 16)) {
+              await eda.pcb_PrimitiveString.modify(st.getState_PrimitiveId(), { x: cx, y: cy });
+              silkscreenCleared = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {}
+
   ecoLogs.push({
     designator: mv.designator,
     old_pos_mil: [oldX, oldY],
     new_pos_mil: [newX, newY],
     ripped_segments: toDeleteIds.size,
     routed_segments: createdSegments,
+    silkscreen_cleared: silkscreenCleared,
     swapped_height_mm: mv.swap_height_mm || null,
     swapped_lcsc_part: mv.swap_lcsc_part || null,
     swap_note: mv.swap_note || ''

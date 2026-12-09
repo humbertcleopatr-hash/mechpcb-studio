@@ -1,0 +1,14 @@
+# Enforce strict LF line endings for JLCEDA Pro / EasyEDA Pro append-only log formats
+*.epcb2 text eol=lf
+*.esch2 text eol=lf
+*.epan2 text eol=lf
+*.ecfg  text eol=lf
+*.evar  text eol=lf
+*.eprj3 text eol=lf
+*.epru  text eol=lf
+*.py    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.html  text eol=lf
+*.js    text eol=lf

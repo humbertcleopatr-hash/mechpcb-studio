@@ -13,7 +13,12 @@ from typing import Any
 
 from build123d import Align, Box, Location, Part, import_step
 
-from mechpcb.deliverable_packager import backfill_3d_shell_to_eprj3, export_jlc_production_package
+from mechpcb.deliverable_packager import (
+    backfill_3d_shell_to_eprj3,
+    evaluate_jlc_ecosystem_readiness,
+    export_jlc_acrylic_front_panel,
+    export_jlc_production_package,
+)
 from mechpcb.diagnostics import check_physical_feasibility, diagnose_assembly_traps
 from mechpcb.ecad_bridge import ECOMoveSpec, LOW_PROFILE_LCSC_CATALOG, apply_eco_moves, extract_mecad_ir
 from mechpcb.mcad_generator import build_enclosure_solids, generate_enclosure
@@ -148,41 +153,110 @@ def _propose_escape_vector(comp: ComponentSpec, ir: MecadIR) -> tuple[str, float
         board_cx = 0.5 * (bd.min_x_mm + bd.max_x_mm)
         board_cy = 0.5 * (bd.min_y_mm + bd.max_y_mm)
 
+        # Primary interior-facing axis directions first, followed by full 2D 8-direction polar candidates
+        pref_x = (1.0 if vx > 0 else -1.0) if abs(vx) > 0.2 else (-1.0 if nearest_mh.step_x_mm > board_cx else 1.0)
+        pref_y = (1.0 if vy > 0 else -1.0) if abs(vy) > 0.2 else (-1.0 if nearest_mh.step_y_mm > board_cy else 1.0)
+        s45 = math.sqrt(0.5)
         if abs(vx) >= abs(vy):
-            dir_x = -1.0 if nearest_mh.step_x_mm > board_cx else 1.0
-            if abs(vx) > 0.2:
-                dir_x = 1.0 if vx > 0 else -1.0
-            req_center_sep = boss_r + half_w + 0.75
-            base_dx = (nearest_mh.step_x_mm + dir_x * req_center_sep) - cx
+            dir_order = [
+                (pref_x, 0.0),
+                (0.0, pref_y),
+                (pref_x * s45, pref_y * s45),
+                (pref_x * s45, -pref_y * s45),
+                (-pref_x, 0.0),
+                (0.0, -pref_y),
+                (-pref_x * s45, pref_y * s45),
+                (-pref_x * s45, -pref_y * s45),
+            ]
+        else:
+            dir_order = [
+                (0.0, pref_y),
+                (pref_x, 0.0),
+                (pref_x * s45, pref_y * s45),
+                (-pref_x * s45, pref_y * s45),
+                (0.0, -pref_y),
+                (-pref_x, 0.0),
+                (pref_x * s45, -pref_y * s45),
+                (-pref_x * s45, -pref_y * s45),
+            ]
 
-            best_dx = base_dx
-            best_clear = -999.0
-            for extra in (0.0, 0.35, 0.70, 1.05):
-                cand_dx = base_dx + dir_x * extra
-                nx = cx + cand_dx
-                if nx - half_w < bd.min_x_mm + 0.6 or nx + half_w > bd.max_x_mm - 0.6:
+        def _candidate_legal_clearance(nx: float, ny: float) -> float:
+            if bd.shape_kind == "circle":
+                rad_board = 0.5 * min(bd.width_mm, bd.height_mm)
+                if math.hypot(nx - board_cx, ny - board_cy) + math.hypot(half_w, half_l) > rad_board - 0.6:
+                    return -999.0
+            else:
+                if (
+                    nx - half_w < bd.min_x_mm + 0.6
+                    or nx + half_w > bd.max_x_mm - 0.6
+                    or ny - half_l < bd.min_y_mm + 0.6
+                    or ny + half_l > bd.max_y_mm - 0.6
+                ):
+                    return -999.0
+            # Must clear ALL mounting bosses by >= 0.72 mm
+            for mh_other in ir.mounting_holes:
+                dxe = max(0.0, abs(nx - mh_other.step_x_mm) - half_w)
+                dye = max(0.0, abs(ny - mh_other.step_y_mm) - half_l)
+                if math.hypot(dxe, dye) < boss_r + 0.72:
+                    return -999.0
+            min_gap = 999.0
+            for other in ir.components:
+                if other.designator == comp.designator or other.layer != comp.layer:
                     continue
-                min_gap = 999.0
-                for other in ir.components:
-                    if other.designator == comp.designator or other.layer != comp.layer:
-                        continue
-                    gx = abs(nx - other.step_x_mm) - (half_w + 0.5 * other.body_width_mm)
-                    gy = abs(cy - other.step_y_mm) - (half_l + 0.5 * other.body_length_mm)
-                    sep = max(gx, gy)
-                    if sep < min_gap:
-                        min_gap = sep
-                if min_gap > best_clear and min_gap >= 0.65:
-                    best_clear = min_gap
-                    best_dx = cand_dx
-                    break
-            return (f"boss_collar_interference@{nearest_mh.id}", round(best_dx, 3), 0.0)
+                gx = abs(nx - other.step_x_mm) - (half_w + 0.5 * other.body_width_mm)
+                gy = abs(ny - other.step_y_mm) - (half_l + 0.5 * other.body_length_mm)
+                sep = max(gx, gy)
+                if sep < min_gap:
+                    min_gap = sep
+            return min_gap
 
-        dir_y = -1.0 if nearest_mh.step_y_mm > board_cy else 1.0
-        if abs(vy) > 0.2:
-            dir_y = 1.0 if vy > 0 else -1.0
-        req_center_sep = boss_r + half_l + 0.75
-        base_dy = (nearest_mh.step_y_mm + dir_y * req_center_sep) - cy
-        return (f"boss_collar_interference@{nearest_mh.id}", 0.0, round(base_dy, 3))
+        best_vec: tuple[float, float] | None = None
+        best_score = -1e9
+        for rank_idx, (ux, uy) in enumerate(dir_order):
+            # Solve minimal scalar t > 0 along (ux, uy) such that rect_gap_to_nearest_mh >= boss_r + 0.75
+            req_gap = boss_r + 0.75
+            if abs(uy) < 1e-6:
+                base_dx = (nearest_mh.step_x_mm + ux * (req_gap + half_w)) - cx
+                base_dy = 0.0
+            elif abs(ux) < 1e-6:
+                base_dx = 0.0
+                base_dy = (nearest_mh.step_y_mm + uy * (req_gap + half_l)) - cy
+            else:
+                # Ray-march t in 0.1mm increments up to boss_od + max(w,l)
+                t_hit = 0.2
+                while t_hit < ep.boss_od_mm + max(comp.body_width_mm, comp.body_length_mm) + 3.0:
+                    tx, ty = cx + ux * t_hit, cy + uy * t_hit
+                    dxe = max(0.0, abs(tx - nearest_mh.step_x_mm) - half_w)
+                    dye = max(0.0, abs(ty - nearest_mh.step_y_mm) - half_l)
+                    if math.hypot(dxe, dye) >= req_gap:
+                        break
+                    t_hit += 0.10
+                base_dx, base_dy = ux * t_hit, uy * t_hit
+
+            for extra in (0.0, 0.35, 0.70, 1.10, 1.60):
+                cdx = base_dx + ux * extra
+                cdy = base_dy + uy * extra
+                nx, ny = cx + cdx, cy + cdy
+                min_gap = _candidate_legal_clearance(nx, ny)
+                if min_gap >= 0.65:
+                    # If primary interior axis succeeds immediately at extra==0, accept directly for minimal trace disturbance
+                    if rank_idx == 0 and extra == 0.0:
+                        return (f"boss_collar_interference@{nearest_mh.id}", round(cdx, 3), round(cdy, 3))
+                    move_len = math.hypot(cdx, cdy)
+                    axis_bonus = 0.8 if (abs(cdx) < 1e-4 or abs(cdy) < 1e-4) else 0.0
+                    score = min(min_gap, 2.5) * 1.2 - move_len * 0.9 + axis_bonus - rank_idx * 0.15
+                    if score > best_score:
+                        best_score = score
+                        best_vec = (round(cdx, 3), round(cdy, 3))
+                    break
+
+        if best_vec is not None:
+            return (f"boss_collar_interference@{nearest_mh.id}", best_vec[0], best_vec[1])
+
+        # Fallback orthogonal push if board is extremely crowded
+        req_center_sep = boss_r + half_w + 0.75
+        fallback_dx = round((nearest_mh.step_x_mm + pref_x * req_center_sep) - cx, 3)
+        return (f"boss_collar_interference@{nearest_mh.id}", fallback_dx, 0.0)
 
     return ("ceiling_or_wall_interference", 0.0, 0.0)
 
@@ -299,16 +373,17 @@ def evaluate_interferences(
     if out_report_path:
         rp = Path(out_report_path).resolve()
         rp.parent.mkdir(parents=True, exist_ok=True)
-        rp.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        rp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
     return report
 
 
 def _copy_eprj3_workspace(src_project: str | Path, dst_dir: Path) -> Path:
-    """Copy an `.eprj3` folder cleanly into `dst_dir`."""
-    src_p = Path(src_project).resolve()
-    if src_p.is_file():
-        src_p = src_p.parent
+    """Copy an `.eprj3` folder (or auto-unpacked `.epro2` archive) cleanly into `dst_dir`."""
+    from mechpcb.epro2_importer import resolve_project_to_ascii_eprj3
+
+    resolved_eprj3 = resolve_project_to_ascii_eprj3(src_project)
+    src_p = resolved_eprj3.parent
     target_proj_dir = dst_dir / src_p.name
     if target_proj_dir.exists():
         shutil.rmtree(target_proj_dir)
@@ -454,7 +529,7 @@ def run_eco_remediation_loop(
         "after_collision_report": col_after,
     }
     (out_root / "eco_summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     return summary
 
@@ -500,7 +575,7 @@ def run_full_pipeline(
     # Gate 0: Mathematical Z-Stackup Physical Impossibility Check
     feasibility = check_physical_feasibility(ir0)
     (out_root / "feasibility_check.json").write_text(
-        json.dumps(feasibility, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(feasibility, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     if not feasibility["feasible"]:
         report_md = write_impossibility_report(out_root, ir0, feasibility)
@@ -514,7 +589,7 @@ def run_full_pipeline(
             "report_markdown": report_md.as_posix(),
         }
         (out_root / "pipeline_result.json").write_text(
-            json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+            json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
         )
         return result
 
@@ -557,8 +632,9 @@ def run_full_pipeline(
     shell_backfill: dict[str, Any] | None = None
     if backfill_shell:
         # Work on a clean copy if no ECO copy was created yet so caller's seed fixture stays pristine
-        if final_proj_dir.resolve() == Path(project_path).resolve():
-            shell_proj_copy = _copy_eprj3_workspace(project_path, out_root / "eprj3_with_3d_shell")
+        src_resolved = Path(ir0.project_dir).resolve()
+        if final_proj_dir.resolve() == src_resolved:
+            shell_proj_copy = _copy_eprj3_workspace(final_proj_dir, out_root / "eprj3_with_3d_shell")
         else:
             shell_proj_copy = final_proj_dir
         shell_backfill = backfill_3d_shell_to_eprj3(
@@ -567,6 +643,14 @@ def run_full_pipeline(
             mcad_manifest=final_mcad,
             cli_executable=cli_executable,
         )
+
+    front_panel = export_jlc_acrylic_front_panel(final_ir, out_root / "panel_jlc")
+    jlc_audit = evaluate_jlc_ecosystem_readiness(
+        final_ir,
+        final_mcad,
+        front_panel=front_panel,
+        shell_backfill=shell_backfill,
+    )
 
     report_md_path = write_engineering_report(
         out_dir=out_root,
@@ -579,6 +663,8 @@ def run_full_pipeline(
         final_stage_dir=final_stage_dir,
         production_pack=production_pack,
         shell_backfill=shell_backfill,
+        front_panel=front_panel,
+        jlc_ecosystem_audit=jlc_audit,
     )
 
     ok = bool(final_col["zero_interference_pass"]) and (
@@ -595,10 +681,12 @@ def run_full_pipeline(
         "zero_interference_pass": final_col["zero_interference_pass"],
         "production_package": production_pack,
         "shell_backfill": shell_backfill,
+        "front_panel": front_panel,
+        "jlc_ecosystem_audit": jlc_audit,
         "final_artifacts_dir": final_stage_dir.as_posix(),
         "report_markdown": report_md_path.as_posix(),
     }
     (out_root / "pipeline_result.json").write_text(
-        json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
     return result

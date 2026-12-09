@@ -94,7 +94,29 @@ return { pcbUuid: uuid };
             args={"pcbUuid": pcb_uuid},
             timeout_ms=20000,
         )
-        time.sleep(0.8)
+        # Poll from Python until the active PCB canvas store is hydrated (`pcb_PrimitiveComponent.getAll()` returns Array)
+        ready_deadline = time.monotonic() + 20.0
+        attempt = 0
+        while time.monotonic() < ready_deadline:
+            time.sleep(0.35)
+            attempt += 1
+            try:
+                cnt = self.invoke(
+                    "const cs = await eda.pcb_PrimitiveComponent.getAll(); return Array.isArray(cs) ? cs.length : -1;",
+                    timeout_ms=8000,
+                )
+                if isinstance(cnt, int) and cnt >= 0:
+                    break
+            except Exception:
+                if attempt in (5, 12):
+                    try:
+                        self.invoke(
+                            "await eda.dmt_EditorControl.openDocument(__CLI__.args.pcbUuid); return true;",
+                            args={"pcbUuid": pcb_uuid},
+                            timeout_ms=15000,
+                        )
+                    except Exception:
+                        pass
         return pcb_uuid
 
 
@@ -199,39 +221,55 @@ class LCEDADriver:
 
     @staticmethod
     def find_eprj3(project_path: str | Path) -> Path:
-        p = Path(project_path).resolve()
-        if p.is_file() and p.suffix.lower() == ".eprj3":
-            return p
-        if p.is_dir():
-            hits = sorted(p.glob("*.eprj3"))
-            if not hits:
-                raise LCEDAError(f"No .eprj3 file found in directory: {p.as_posix()}")
-            return hits[0]
-        raise LCEDAError(f"Invalid project path: {p}")
+        from mechpcb.epro2_importer import resolve_project_to_ascii_eprj3
+
+        try:
+            return resolve_project_to_ascii_eprj3(project_path)
+        except Exception as exc:
+            raise LCEDAError(str(exc)) from exc
 
     @contextmanager
     def open_session(self, project_path: str | Path, headless: bool = True) -> Iterator[SessionHandle]:
-        eprj3 = self.find_eprj3(project_path).as_posix()
+        orig_eprj3_path = self.find_eprj3(project_path).resolve()
+        eprj3 = orig_eprj3_path.as_posix()
         if any(ord(ch) > 127 or ch == " " for ch in eprj3):
             raise LCEDAError(
                 f"Pure ASCII space-free path required for .eprj3 stability, got: {eprj3}"
             )
         effective_headless = headless
         cold_promoted = False
-        if headless:
-            try:
-                alive_visible = any(
-                    s.get("status") == "alive" and not s.get("headless", True)
-                    for s in self.list_sessions()
-                )
-                if not alive_visible:
-                    # JLCEDA Pro v4.1.126+ throttles standalone offscreen renderers when no visible
-                    # window is active; auto-promote temporary CLI session so IPC runs at full speed.
-                    effective_headless = False
-                    cold_promoted = True
-            except Exception:
+        temp_mirror_root: Path | None = None
+        locked_by_user = False
+        try:
+            sessions = self.list_sessions()
+            alive_visible = any(
+                s.get("status") == "alive" and not s.get("headless", True)
+                for s in sessions
+            )
+            for s in sessions:
+                if s.get("status") == "alive" and s.get("path"):
+                    try:
+                        if Path(str(s["path"])).resolve() == orig_eprj3_path:
+                            if s.get("origin") == "user":
+                                locked_by_user = True
+                            # Avoid JLCEDA Pro v4.1.126 duplicate-open document lock (`null.map` in get3DFile)
+                            temp_mirror_root = Path(tempfile.mkdtemp(prefix="mechpcb_iso_"))
+                            mirror_proj_dir = temp_mirror_root / orig_eprj3_path.parent.name
+                            shutil.copytree(orig_eprj3_path.parent, mirror_proj_dir)
+                            eprj3 = (mirror_proj_dir / orig_eprj3_path.name).as_posix()
+                            break
+                    except Exception:
+                        continue
+            if headless and not alive_visible:
+                # JLCEDA Pro v4.1.126+ throttles standalone offscreen renderers when no visible
+                # window is active; auto-promote temporary CLI session so IPC runs at full speed.
                 effective_headless = False
                 cold_promoted = True
+        except Exception:
+            if headless:
+                effective_headless = False
+                cold_promoted = True
+
         resp = self._run_json(
             ["open", "--path", eprj3, "--headless", "true" if effective_headless else "false"],
             timeout_sec=60.0,
@@ -256,6 +294,18 @@ class LCEDADriver:
             yield handle
         finally:
             self.close_cli_session(session_id)
+            if temp_mirror_root is not None:
+                # If caller modified `.epcb2` inside a CLI-owned working copy (never overwrite user-open board), sync back
+                if not locked_by_user:
+                    try:
+                        mirror_pcb_dir = Path(eprj3).parent / "pcb"
+                        orig_pcb_dir = orig_eprj3_path.parent / "pcb"
+                        if mirror_pcb_dir.is_dir() and orig_pcb_dir.is_dir():
+                            for mf in mirror_pcb_dir.glob("*.epcb2"):
+                                shutil.copy2(mf, orig_pcb_dir / mf.name)
+                    except Exception:
+                        pass
+                shutil.rmtree(temp_mirror_root, ignore_errors=True)
 
     def close_cli_session(self, session_id: str) -> dict[str, Any] | None:
         # Safety check: never close a user-owned window

@@ -139,11 +139,12 @@ def diagnose_assembly_traps(ir: MecadIR) -> list[dict[str, Any]]:
     ep = ir.enclosure_params
     traps: list[dict[str, Any]] = []
 
-    # Trap Class 1: Recessed edge connector (`edge_inset_mm > 1.15 mm` exceeds thin-bezel overmould recess limit)
+    # Trap Class 1: Recessed short-tongue edge connector (`edge_inset_mm > 1.15 mm` blocks standard cable overmould)
     usbc_inset_limit = 1.15
     for comp in ir.components:
+        is_short_tongue_port = comp.category == "usb_c" or comp.connector_subtype in ("usb_c", "micro_usb", "sd_card")
         if (
-            comp.category == "usb_c"
+            is_short_tongue_port
             and not comp.locked
             and comp.edge_inset_mm is not None
             and comp.edge_inset_mm > usbc_inset_limit
