@@ -1,19 +1,19 @@
 {
   "schema": "mechpcb_vendor_eval/1.1",
-  "mechpcb_version": "0.3.0",
+  "mechpcb_version": "0.4.0",
   "vendor_slug": "google",
   "vendor_canonical": "Google",
   "model_name_and_version": "Gemini (Google AI Ultra)",
   "agent_host": "Google Antigravity",
-  "timestamp": "2026-12-08T11:47:36+08:00",
+  "timestamp": "2026-12-09T11:05:30+08:00",
   "lceda_client_version": "4.1.126.e878aa07",
   "lceda_bridge_endpoint": "JLCEDAProd96dc040",
   "mcp_protocol_verified": true,
-  "mcp_tools_count": 8,
+  "mcp_tools_count": 10,
   "all_scenarios_passed": true,
   "passed_count": 4,
   "total_scenarios": 4,
-  "total_duration_sec": 243.18,
+  "total_duration_sec": 255.94,
   "scenarios": [
     {
       "id": "case01_555_breathing",
@@ -23,8 +23,8 @@
       "initial_interference_mm3": 0.77551,
       "final_interference_mm3": 0.0,
       "eco_triggered": true,
-      "assembled_step_sha256_16": "51085c33cd5d569b",
-      "duration_sec": 80.73,
+      "assembled_step_sha256_16": "d9e4f178e7f4d478",
+      "duration_sec": 77.26,
       "passed": true
     },
     {
@@ -34,10 +34,10 @@
       "expected": "25° 倾角底座 + 悬臂按键 + OLED 视窗；干涉=0.0000 mm³；导出 Gerber/BOM/CPL；.epcb2 SHELL 回填成功",
       "initial_interference_mm3": 0.0,
       "final_interference_mm3": 0.0,
-      "gerber_zip_sha256_16": "252d1e3f6b2591db",
+      "gerber_zip_sha256_16": "04cd5935f1082bb2",
       "synthesized_shell_primitives": 16,
       "native_shell_step_bytes": 653039,
-      "duration_sec": 67.42,
+      "duration_sec": 74.54,
       "passed": true
     },
     {
@@ -46,9 +46,9 @@
       "command": "uv run mechpcb pipeline --project \"D:/jlc-contest/03-mechpcb-studio/examples/boards/trap-control-board\" --out-dir \"<eval_dir>/case03a\" --no-thermal-vents",
       "expected": "检出全部 3 类死穴 + 91.46mm³ 插头阻挡 -> 自动推 J1 至板边重连 + hybrid 卡扣 + 散热格栅 -> 0.0000 mm³ & DRC=0",
       "initial_traps_detected": 3,
-      "initial_interference_mm3": 88.7728,
+      "initial_interference_mm3": 88.83352,
       "final_interference_mm3": 0.0,
-      "duration_sec": 68.45,
+      "duration_sec": 75.02,
       "passed": true
     },
     {
@@ -59,7 +59,7 @@
       "status": "REJECTED_PHYSICAL_IMPOSSIBILITY",
       "mathematical_proof": "Z_stack_min = wall_bot(2.00) + clear_bot(2.40) + pcb_t(1.60) + H_J2(6.50) + airgap(0.30) + wall_top(2.00) = 14.80 mm > H_target(6.00 mm) [deficit = 8.80 mm; absolute CNC thin-wall floor = 11.20 mm].",
       "alternatives_count": 3,
-      "duration_sec": 19.55,
+      "duration_sec": 21.62,
       "passed": true
     }
   ]

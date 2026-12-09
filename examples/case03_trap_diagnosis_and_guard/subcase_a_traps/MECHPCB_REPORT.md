@@ -1,6 +1,6 @@
 # MechPCB Studio 机电三维零干涉闭环核验报告 —— `trap-control-board`
 
-> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.3.0`
+> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.4.0`
 
 ## 1. ECAD 工程提取与 2D↔3D 坐标系自动校准
 
@@ -30,8 +30,8 @@
 | 上下壳止口闭合干涉 `(Top & Bottom)` | `0.0000 mm³` | `0.0000 mm³` | PASS |
 | PCB 基板实体干涉 `(Shells & Substrate)` | `0.0000 mm³` | `0.0000 mm³` | PASS |
 | **板载元器件三维干涉 `(Shells & Parts)`** | **`0.0000 mm³`** | **`0.0000 mm³`** | **PASS** |
-| **外部线材插头扫掠通道 `(Plug Sweep)`** | **`88.7728 mm³`** | **`0.0000 mm³`** | **PASS** |
-| **总计三维实体干涉体积** | **`88.7728 mm³`** | **`0.0000 mm³`** | **ZERO-INTERFERENCE PASS** |
+| **外部线材插头扫掠通道 `(Plug Sweep)`** | **`88.8335 mm³`** | **`0.0000 mm³`** | **PASS** |
+| **总计三维实体干涉体积** | **`88.8335 mm³`** | **`0.0000 mm³`** | **ZERO-INTERFERENCE PASS** |
 
 ## 4. 机电装配死穴诊断与反向局部改板（Surgical ECO）记录
 
@@ -41,9 +41,20 @@
 - **`lceda-pro` 原生增量改板**：平移 `J1` `(290, 700) → (134.33, 700) mil`，局部拆线 `10` 段、自动绕障重连 `10` 段并重灌覆铜。
 - **客户端原生 ERC / PCB DRC 双重复核**：PCB 物理规则违例数 (`pcb_Drc`) = **`0`** (`physical_drc_clean = True`)，原理图原生 ERC (`sch_Drc`) 违例数 = **`0`** (`erc_clean = True`)。
 
-## 5. 双平台量产交付包与 3D 外壳回填清单
+## 5. 嘉立创全集团六位一体生态制造就绪度与一站式核价
+
+| 生态环节 | 就绪判定 / 规格明细 | 参考打样成本 / 说明 |
+| :--- | :--- | :--- |
+| **① 嘉立创 PCB 免费打样券资格** | ✅ **符合免费打样券** (`55.35×35.53 mm`, 2 层) | `≈ ¥0.00`（符合嘉立创 ≤100×100mm 2层板每月免费打样券规范（板费 ≈ ¥0.00）） |
+| **② 立创商城 / 嘉立创 SMT 贴片编码** | 已绑定 `Cxxxxxx` 现货编号 `0 / 19` 颗 (`0.0%`) | 示例：待立创商城 BOM 一键配单 |
+| **③ 嘉立创三维猴 3D 打印外壳** | 9600 光敏树脂 `17.25 g` / PA12 尼龙 `14.77 g` / PLA `18.13 g` | **树脂 `≈ ¥10.35`** / 尼龙 `≈ ¥16.25` |
+| **④ 嘉立创 EDA `.epcb2` 原生 3D 外壳** | Strict `LF` + 官方 `validate.js` Schema 100% 合规 | 随时支持 `--backfill-shell` 一键合成回填 |
+| **⑤ 嘉立创面板定制 (亚克力/PET)** | `55.95×36.13 mm`（激光开孔 `1` 处 + 透明视窗 `2` 处） | `≈ ¥15.00`（1.5mm / 2.0mm 嘉立创定制透明亚克力背印面板（视窗留白透明 + 底色丝印遮光）） |
+| **⑥ 硬件整机一站式打样总估算** | **裸板 + 三维猴光敏树脂外壳 `≈ ¥10.35`** | 含定制亚克力前面板全套 **`≈ ¥25.35`** |
+
+## 6. 双平台量产交付包、定制面板 DXF 与 3D 外壳回填清单
 
 - 机电中间表示：`D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mecad_ir.json`
 - 装配态整机 STEP：`D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_assembled.step`
 - 嘉立创三维猴直传打印态下壳 / 上壳 STL：`D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_bottom_print.stl` / `D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/mcad/enclosure_top_print.stl`
-- 嘉立创 EDA `.epcb2` 完整原生 3D 外壳回填：`D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/iter1_eco_resolved/trap-control-board/pcb/PCB1.epcb2` (`SHELL id = a953e04c111f30a4`, 合成 `17` 个原生 3D 壳体/螺柱/开孔图元, 原生导出校验 `675736 bytes`)
+- 嘉立创面板定制 1:1 激光切割工程图 (`DXF` / `SVG`)：`D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/panel_jlc/front_panel_acrylic.dxf` / `D:/jlc-contest/03-mechpcb-studio/examples/case03_trap_diagnosis_and_guard/subcase_a_traps/panel_jlc/front_panel_preview.svg`

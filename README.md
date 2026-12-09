@@ -3,8 +3,8 @@
 `#嘉立创EDA AI生态热身赛`
 
 > **参赛赛道**：AI Agent 赛道（**MCP Server + 跨模型通用 Skill 双模智能体架构** + 确定性机电协同求解内核）  
-> **立项名称**：`MechPCB板壳三维零干涉协同智能体`（当前版本：`v0.3.0`）  
-> **核心理念**：用 **OpenCASCADE 精确三维实体布尔求交 (`volume == 0.0000 mm³`)** 替代大模型“肉眼盲猜三维坐标”，打通从 **嘉立创 EDA 专业版原生 CLI (`lceda-pro` v4.1.70+，实测 `v4.1.126`) + `.eprj3` 工程** 到 **可制造 3D 结构外壳生成、装配死穴诊断、反向驱动 EDA 局部推挤改板/立创现货矮封装替换（Surgical ECO + `.epcb2` 事务级自动回滚）、完整原生 `.epcb2` 3D 外壳图元回填（`TPcbShell` + `TPcbBoss` + `TPcbCrease` + `TPcbShellEntity`）及双平台量产包（PCB/SMT + 三维猴 3D打印克重成本核算）** 的端到端自动化闭环。
+> **立项名称**：`MechPCB板壳三维零干涉协同智能体`（当前版本：`v0.4.0`）  
+> **核心理念**：用 **OpenCASCADE 精确三维实体布尔求交 (`volume == 0.0000 mm³`)** 替代大模型“肉眼盲猜三维坐标”，打通从 **嘉立创 EDA 专业版原生 CLI (`lceda-pro` v4.1.70+，实测 `v4.1.126`) + `.eprj3` 目录工程 / `.epro2` 单文件压缩包（直读中文与带空格路径）** 到 **可制造 3D 结构外壳生成（支持圆角/异形/纯圆 `CIRCLE` 板框与 8 大类立创边缘连接器）、装配死穴诊断、二维 8 方向极坐标逃逸局部推挤改板/丝印防压焊盘跟随/立创现货矮封装替换（Surgical ECO + `.epcb2` 事务级自动回滚）、100% 通过官方 `validate.js` Schema 强校验的 Strict `LF` 原生 `.epcb2` 3D 外壳图元回填，以及嘉立创全集团六位一体制造交付包（免费打样券审计 + PCB/SMT Gerber/BOM/CPL + 三维猴 3D 打印核价 + 嘉立创面板定制 1:1 亚克力 `.DXF`/`.SVG`）** 的端到端自动化闭环。
 
 ---
 
@@ -16,7 +16,7 @@
 3. **贴边孔与密封积热死穴**：安装孔距板边不足螺柱半径导致壁厚穿破；板载线性充电/LDO 功率芯片处于全封闭壳体无对流散热通道。
 4. **跨软件手工返工繁琐**：每次结构缩体或避让微调，都需要在 EDA 与 3D CAD 之间反复手工挪元件、拆线重连、重新导出 STEP 核对。
 
-**MechPCB Studio (`v0.3.0`)** 将嘉立创官方原生 `lceda-pro` CLI 与 Python `build123d`（OpenCASCADE 工业级 B-rep 几何内核）深度耦合，实现**板壳一体生成 → 三维布尔碰撞与插拔通道核验 → 装配死穴与限高冲突双向消解（天窗/矮封装替换/事务回滚兜底） → 反向驱动嘉立创 EDA 增量改板重布线（`sch_Drc=0` & `pcb_Drc=0`） → 双平台下单生产包、三维猴耗材估价与 `.epcb2` 完整原生 3D 外壳图元回填**的全自动闭环。
+**MechPCB Studio (`v0.4.0`)** 将嘉立创官方原生 `lceda-pro` CLI 与 Python `build123d`（OpenCASCADE 工业级 B-rep 几何内核）深度耦合，实现 **`.epro2`/`.eprj3` 无损直读 → 板壳与 1:1 定制亚克力前面板一体生成 → 三维布尔碰撞与 8 大类连接器插拔通道核验 → 装配死穴与限高冲突双向消解（天窗/矮封装替换/事务回滚兜底） → 反向驱动嘉立创 EDA 二维 8 方向增量改板重布线与丝印防压焊盘（`sch_Drc=0` & `pcb_Drc=0`） → 嘉立创全集团六位一体生态核价（免费 PCB 券 + 立创商城 C 编号 + 三维猴 + 定制面板 DXF + `.epcb2` 官方 `validate.js` 合规 3D 外壳回填）** 的全自动闭环。
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TD
 ### 3.1 前置依赖
 - **嘉立创 EDA 专业版桌面客户端**：`v4.1.70+`（实测验证版本：`v4.1.105` / `v4.1.126`，确保客户端已安装以便官方 `lceda-pro` CLI 桥接通信；**纯血调用官方原生 CLI，绝不依赖旧网页扩展或第三方非官方网关**）
 - **Python 环境**：Python `3.11+` / `3.12`（推荐使用 `uv` 管理虚拟环境）
-- **路径规范**：`.eprj3` 工程所在路径请使用纯英文无空格路径
+- **路径与工程格式兼容**：既支持标准纯英文 `.eprj3` 目录工程，也内置无损解包沙盒**直接支持立创开源平台下载的单文件 `.epro2` 压缩包（含中文名与空格路径自动转纯 ASCII `LF` `.eprj3`）**
 
 ### 3.2 一键安装与桥接自检
 ```bash
@@ -57,7 +57,7 @@ uv sync
 # 检查嘉立创 lceda-pro CLI 桥接状态与 OpenCASCADE 内核版本
 uv run mechpcb doctor
 
-# 运行 OpenCASCADE 三维几何水密、公母止口零碰撞、限高天窗/矮封装消解、MCP 协议、WebGL 网格及 7 大真板回归单测 (25 项)
+# 运行 OpenCASCADE 三维几何水密、8类连接器扫掠、圆形外壳、官方 validate.js Schema、.epro2 解包、2D 8向逃逸、定制面板 DXF 及 7 大真板回归单测 (39 项)
 uv run pytest -v
 ```
 
@@ -79,27 +79,31 @@ uv run mechpcb pipeline \
 
 ### 4.2 分步确定性工具链（供任意大模型通过 [`skills/mechpcb-studio/SKILL.md`](./skills/mechpcb-studio/SKILL.md) 编排调用）
 ```bash
-# 步骤 1：提取 .eprj3 机电特征、导出真实 PCB.step 并完成 2D(mil)↔3D(mm) 坐标系标定
-uv run mechpcb extract --project "<path/to/eprj3_dir>" --out "<out_dir>/mecad_ir.json"
+# 步骤 0（可选）：无损将立创开源平台下载的中文/带空格 .epro2 单文件转为纯 ASCII Strict-LF .eprj3（pipeline/extract 亦支持自动直读 .epro2）
+uv run mechpcb import-epro2 --epro2 "<path/to/中文工程 V1.epro2>" --out-dir "<ascii_out_dir>"
 
-# 步骤 2：生成面向 3D 打印/CNC DFM 的参数化上下壳 (.STEP + 免支撑朝向 .STL)
+# 步骤 1：提取 .eprj3 / .epro2 机电特征（含 LCSC Cxxxxxx 编号与 8 类接口识别）、导出真实 PCB.step 并完成 2D(mil)↔3D(mm) 坐标系标定
+uv run mechpcb extract --project "<path/to/eprj3_or_epro2>" --out "<out_dir>/mecad_ir.json"
+
+# 步骤 2：生成面向 3D 打印/CNC DFM 的参数化上下壳 (.STEP + 免支撑朝向 .STL，自动兼容矩形/圆角/异形/纯圆 CIRCLE 板框)
 uv run mechpcb generate-shell --ir "<out_dir>/mecad_ir.json" --out-dir "<out_dir>/mcad"
 
-# 步骤 3：执行 OpenCASCADE 三维实体布尔碰撞、线材插拔扫掠与装配死穴检查
+# 步骤 3：执行 OpenCASCADE 三维实体布尔碰撞、8 类边缘连接器线材插拔扫掠与装配死穴检查
 uv run mechpcb check-collision --ir "<out_dir>/mecad_ir.json" --mcad-dir "<out_dir>/mcad" --out "<out_dir>/collision_report.json"
 
-# 步骤 4：若存在碰撞或死穴，反向调用 lceda-pro 执行局部器件推挤、绕障重布线、原生 DRC 复核与二次零干涉闭环
-uv run mechpcb solve-eco --project "<path/to/eprj3_dir>" --ir "<out_dir>/mecad_ir.json" --collision "<out_dir>/collision_report.json" --out-dir "<out_dir>/eco_resolved"
+# 步骤 4：若存在碰撞或死穴，反向调用 lceda-pro 执行二维 8 方向局部器件推挤、丝印防压焊盘跟随、绕障重布线、原生 ERC+DRC 复核与二次零干涉闭环
+uv run mechpcb solve-eco --project "<path/to/eprj3_or_epro2>" --ir "<out_dir>/mecad_ir.json" --collision "<out_dir>/collision_report.json" --out-dir "<out_dir>/eco_resolved"
 
-# 步骤 5：独立导出嘉立创 PCB/SMT 制造包 (Gerber + BOM + CPL) 与 .epcb2 3D 外壳回填
-uv run mechpcb pack-manufacture --project "<path/to/eprj3_dir>" --out-dir "<out_dir>" --ir "<out_dir>/mecad_ir.json" --mcad-manifest "<out_dir>/mcad/mcad_manifest.json"
+# 步骤 5：独立导出嘉立创 PCB/SMT 制造包 (Gerber + BOM + CPL)、1:1 定制亚克力前面板 (.DXF + .SVG) 与 .epcb2 3D 外壳回填
+uv run mechpcb pack-manufacture --project "<path/to/eprj3_or_epro2>" --out-dir "<out_dir>" --ir "<out_dir>/mecad_ir.json" --mcad-manifest "<out_dir>/mcad/mcad_manifest.json" --export-panel
+uv run mechpcb export-panel --ir "<out_dir>/mecad_ir.json" --out-dir "<out_dir>/panel_jlc" --mcad-manifest "<out_dir>/mcad/mcad_manifest.json"
 
 # 步骤 6：重新生成离线 WebGL2 交互式三维爆炸/动态剖切看板网格包 (docs/mechpcb_3d_meshes.js)
 uv run mechpcb build-dashboard
 ```
 
 ### 4.3 标准 MCP Server 原生接入（支持 Claude Code / Cursor / Google Antigravity / Trae / 豆包工作 / 嘉立创 Agent）
-除通过 `SKILL.md` 调用命令行外，大模型宿主可直接挂载 `mechpcb mcp` 标准 JSON-RPC 2.0 `stdio` 服务（共暴露 `mechpcb_doctor`、`mechpcb_extract_ir`、`mechpcb_diagnose_feasibility_and_traps`、`mechpcb_generate_enclosure`、`mechpcb_check_3d_collision`、`mechpcb_apply_surgical_eco`、`mechpcb_pack_and_backfill`、`mechpcb_run_closed_loop_pipeline` 8 个细粒度工具，运行 `uv run mechpcb mcp --print-config` 可一键输出本机配置）：
+除通过 `SKILL.md` 调用命令行外，大模型宿主可直接挂载 `mechpcb mcp` 标准 JSON-RPC 2.0 `stdio` 服务（共暴露 `mechpcb_doctor`、`mechpcb_import_epro2`、`mechpcb_extract_ir`、`mechpcb_diagnose_feasibility_and_traps`、`mechpcb_generate_enclosure`、`mechpcb_check_3d_collision`、`mechpcb_apply_surgical_eco`、`mechpcb_pack_and_backfill`、`mechpcb_export_front_panel`、`mechpcb_run_closed_loop_pipeline` **10 个细粒度确定性工具**，运行 `uv run mechpcb mcp --print-config` 可一键输出本机配置）：
 ```json
 {
   "mcpServers": {
@@ -163,11 +167,11 @@ uv run mechpcb build-dashboard
 
 | 序号 | 立项核心量化目标 | 当前状态 | 可核验运行证据路径 |
 | :---: | :--- | :---: | :--- |
-| 1 | **`.eprj3` 机电特征精确提取、圆角/异形板框识别与 2D↔3D 标定**（`RMS < 0.05 mm`） | ✅ 已达成 (`0.00007–0.00008 mm`) | `examples/case01_555_breathing/.../mecad_ir.json`、`examples/case02_oled_control_panel/.../mecad_ir.json` |
-| 2 | **多拓扑可制造外壳生成**（标准盒 / `25°` 桌面倾角壳 / 挂耳盒、悬臂按键、OLED 视窗、散热百叶、胶壳沉台） | ✅ 已达成（水密流形 100% 通过） | `examples/case02_oled_control_panel/iter0_initial/mcad/`、`src/mechpcb/mcad_generator.py` |
-| 3 | **OpenCASCADE 精确三维实体零干涉闭环与装配死穴自动 ECO 改板**（干涉 `0.000 mm³` 且原生 `ERC = 0`、`DRC = 0` + 事务回滚保护） | ✅ 已达成 (`0.7755→0` / `91.4608→0 mm³`) | `examples/case01_555_breathing/MECHPCB_REPORT.md`、`examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
-| 4 | **违反物理极限矛盾指令数学证明拦截 + 限高天窗/立创矮封装双向消解 + 双平台生产包与 `.epcb2` 完整原生 3D 外壳回填** | ✅ 已达成 | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md`、`examples/case02_oled_control_panel/production_jlcpcb/` |
-| 5 | **≥3 个梯度复杂度测试案例（已达 3 大标准案例 + 4 大真实开源复杂工程共 7 套真板）与多模型厂商横向兼容实测** | ✅ 7 套真板（最高 4 层 295 器件）100% 闭环；已完成 **2 / 10 家全球厂商（`Google` + `OpenAI`）** 实测，定版 `v0.3.0` 就绪可一键横向跑满 10 家 | [`examples/oshwhub_real_world_showcase/README.md`](./examples/oshwhub_real_world_showcase/README.md)、[`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md) |
+| 1 | **`.eprj3`/`.epro2` 机电特征精确提取、圆角/异形/纯圆 `CIRCLE` 板框识别与 2D↔3D 标定**（`RMS < 0.05 mm`） | ✅ 已达成 (`0.00007–0.00008 mm`) | `examples/case01_555_breathing/.../mecad_ir.json`、`src/mechpcb/epro2_importer.py` |
+| 2 | **多拓扑可制造外壳与 8 类接口开孔生成**（标准盒 / `25°` 桌面倾角壳 / 挂耳盒 / 圆筒壳、8 类接口胶壳沉台、悬臂按键、OLED 视窗、散热百叶） | ✅ 已达成（水密流形 100% 通过） | `examples/case02_oled_control_panel/iter0_initial/mcad/`、`src/mechpcb/mcad_generator.py` |
+| 3 | **OpenCASCADE 精确三维实体零干涉闭环与二维 8 方向自动 ECO 改板 + 丝印跟随**（干涉 `0.000 mm³` 且原生 `ERC = 0`、`DRC = 0` + 事务回滚保护） | ✅ 已达成 (`0.7755→0` / `91.4608→0 mm³`) | `examples/case01_555_breathing/MECHPCB_REPORT.md`、`examples/case03_trap_diagnosis_and_guard/subcase_a_traps/MECHPCB_REPORT.md` |
+| 4 | **物理极限矛盾指令数学拦截 + 限高双向消解 + 嘉立创六位一体量产包（免费券审计 + 1:1 定制亚克力面板 `.DXF`/`.SVG` + 官方 `validate.js` 100% 合规 `.epcb2` 3D 外壳回填）** | ✅ 已达成 | `examples/case03_trap_diagnosis_and_guard/subcase_b_height_guard/MECHPCB_REPORT.md`、`examples/case02_oled_control_panel/panel_jlc/` |
+| 5 | **≥3 个梯度复杂度测试案例（已达 3 大标准案例 + 4 大真实开源复杂工程共 7 套真板 + 39 项回归单测）与多模型厂商横向兼容实测** | ✅ 7 套真板（最高 4 层 295 器件）100% 闭环；已完成 **2 / 10 家全球厂商（`Google` `v0.4.0` + `OpenAI`）** 实测，定版 `v0.4.0` 就绪可一键横向跑满 10 家 | [`examples/oshwhub_real_world_showcase/README.md`](./examples/oshwhub_real_world_showcase/README.md)、[`examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md`](./examples/multi_model_eval/VENDOR_MATRIX_AND_RUNBOOK.md) |
 
 ---
 

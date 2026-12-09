@@ -15,6 +15,7 @@
         ],
         "ripped_segments": 5,
         "routed_segments": 5,
+        "silkscreen_cleared": false,
         "swapped_height_mm": null,
         "swapped_lcsc_part": null,
         "swap_note": ""

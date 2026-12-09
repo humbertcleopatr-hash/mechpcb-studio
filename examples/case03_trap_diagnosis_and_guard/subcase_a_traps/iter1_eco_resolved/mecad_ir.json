@@ -120,7 +120,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": 0.85,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "C2",
@@ -151,7 +153,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": 0.85,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "C3",
@@ -182,7 +186,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": 0.85,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "C4",
@@ -213,7 +219,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "D1",
@@ -244,7 +252,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "D2",
@@ -275,7 +285,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "J1",
@@ -306,7 +318,9 @@
       "edge_inset_mm": 0.2497,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": "usb_c"
     },
     {
       "designator": "J2",
@@ -337,7 +351,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": 2.0,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "Q1",
@@ -368,7 +384,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R1",
@@ -399,7 +417,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R2",
@@ -430,7 +450,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R3",
@@ -461,7 +483,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R4",
@@ -492,7 +516,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R5",
@@ -523,7 +549,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R6",
@@ -554,7 +582,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "R7",
@@ -585,7 +615,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "SW1",
@@ -616,7 +648,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": 2.5,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "U1",
@@ -647,7 +681,9 @@
       "edge_inset_mm": null,
       "power_mw": 950.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     },
     {
       "designator": "U2",
@@ -678,7 +714,9 @@
       "edge_inset_mm": null,
       "power_mw": 0.0,
       "replaceable_low_profile_h_mm": null,
-      "locked": false
+      "locked": false,
+      "lcsc_part": "",
+      "connector_subtype": ""
     }
   ],
   "enclosure_params": {
@@ -713,5 +751,5 @@
     "skylight_cutout_targets": [],
     "boss_dcut_keepout_targets": []
   },
-  "schema_version": "mechpcb_ir/0.3"
+  "schema_version": "mechpcb_ir/0.4"
 }

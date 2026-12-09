@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="105.09mm" height="58.10mm" viewBox="-4.00 -4.00 105.09 58.10">
+  <rect x="-1000" y="-1000" width="3000" height="3000" fill="#0b1120"/>
+  <rect x="0" y="0" width="97.095" height="50.105" rx="3.602" ry="3.602" fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>
+  <rect x="7.097" y="3.669" width="82.897" height="21.181" rx="1.2" ry="1.2" fill="#0ea5e9" fill-opacity="0.22" stroke="#22d3ee" stroke-width="0.26" stroke-dasharray="1.0,0.5"/>
+  <circle cx="38.387" cy="46.262" r="2.600" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/><text x="38.387" y="49.305" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="1.4">SW1</text>
+  <circle cx="22.639" cy="46.262" r="2.600" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/><text x="22.639" y="49.305" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="1.4">SW2</text>
+  <circle cx="68.359" cy="46.262" r="2.600" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/><text x="68.359" y="49.305" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="1.4">SW3</text>
+  <text x="2.4" y="48.305" fill="#94a3b8" font-family="monospace" font-size="1.45">MECHPCB prompt-badge-4layer (97.1x50.1mm)</text>
+</svg>

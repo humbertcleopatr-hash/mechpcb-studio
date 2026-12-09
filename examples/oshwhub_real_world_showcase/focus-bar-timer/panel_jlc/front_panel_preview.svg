@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="108.58mm" height="33.58mm" viewBox="-4.00 -4.00 108.58 33.58">
+  <rect x="-1000" y="-1000" width="3000" height="3000" fill="#0b1120"/>
+  <rect x="0" y="0" width="100.575" height="25.575" rx="1.598" ry="1.598" fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>
+  <rect x="5.422" y="10.588" width="89.730" height="4.400" rx="1.2" ry="1.2" fill="#0ea5e9" fill-opacity="0.22" stroke="#22d3ee" stroke-width="0.26" stroke-dasharray="1.0,0.5"/>
+  <text x="2.4" y="23.775" fill="#94a3b8" font-family="monospace" font-size="1.45">MECHPCB focus-bar-timer (100.6x25.6mm)</text>
+</svg>

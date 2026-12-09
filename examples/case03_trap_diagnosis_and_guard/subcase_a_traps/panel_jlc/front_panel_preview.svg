@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="63.95mm" height="44.13mm" viewBox="-4.00 -4.00 63.95 44.13">
+  <rect x="-1000" y="-1000" width="3000" height="3000" fill="#0b1120"/>
+  <rect x="0" y="0" width="55.947" height="36.135" rx="0.800" ry="0.800" fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>
+  <circle cx="2.827" cy="33.181" r="1.350" fill="#0b1120" stroke="#f43f5e" stroke-width="0.24"/>
+  <circle cx="51.595" cy="31.784" r="1.350" fill="#0b1120" stroke="#f43f5e" stroke-width="0.24"/>
+  <circle cx="51.595" cy="4.352" r="1.350" fill="#0b1120" stroke="#f43f5e" stroke-width="0.24"/>
+  <circle cx="4.859" cy="4.352" r="1.350" fill="#0b1120" stroke="#f43f5e" stroke-width="0.24"/>
+  <circle cx="27.211" cy="13.369" r="1.400" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="0.22"/>
+  <circle cx="34.831" cy="12.480" r="1.400" fill="#22c55e" fill-opacity="0.35" stroke="#4ade80" stroke-width="0.22"/>
+  <circle cx="44.991" cy="25.180" r="2.600" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/><text x="44.991" y="29.580" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="1.4">SW1</text>
+  <text x="2.4" y="34.335" fill="#94a3b8" font-family="monospace" font-size="1.45">MECHPCB trap-control-board (55.9x36.1mm)</text>
+</svg>

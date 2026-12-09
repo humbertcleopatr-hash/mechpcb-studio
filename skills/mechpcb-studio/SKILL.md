@@ -9,20 +9,20 @@ description: >-
   backfilling 3D shells into JLCEDA Pro (`TPcbShell`), or exporting dual-platform production packs.
 ---
 
-# MechPCB Studio (`v0.3.0`) — ECAD-MCAD Zero-Interference Co-Design Skill
+# MechPCB Studio (`v0.4.0`) — ECAD-MCAD Zero-Interference Co-Design Skill
 
-Drive JLCEDA Pro (`lceda-pro` v4.1.70+ native CLI, verified on `v4.1.126`) and OpenCASCADE (`build123d`) in a deterministic closed loop so every `.eprj3` board ships with both a **0-ERC/0-DRC JLCPCB/SMT production package (`Gerber + BOM + CPL`)** and a **0.0000 mm³-interference 3D-printable/CNC enclosure (`STL + STEP` + full native `.epcb2` 3D Shell primitives + Sanweihou 3D print mass/cost estimate)**.
+Drive JLCEDA Pro (`lceda-pro` v4.1.70+ native CLI, verified on `v4.1.126`) and OpenCASCADE (`build123d`) in a deterministic closed loop so every `.eprj3` or `.epro2` board (even from Chinese or space-containing paths) ships with a **0-ERC/0-DRC JLCPCB/SMT production package (`Gerber + BOM + CPL`)**, a **1:1 millimeter Custom Acrylic Front Panel (`front_panel_acrylic.dxf` + `.svg` for 嘉立创面板定制)**, a **6-in-1 JLCPCB Full-Group Ecosystem Cost & Free-Coupon Audit**, and a **0.0000 mm³-interference 3D-printable/CNC enclosure (`STL + STEP` + `validate.js`-verified strict-`LF` native `.epcb2` 3D Shell primitives)**.
 
 ## Iron Rules
 
-1. **Official Native CLI Only**: Always drive JLCEDA Pro via its official native desktop CLI (`lceda-pro` / `easyeda-pro` v4.1.70+) on pure-ASCII, space-free `.eprj3` folder projects. Never use legacy browser `run api gateway` extensions or third-party `easyeda-agent` daemons, and never close editor sessions where `origin == "user"`.
-2. **Exact B-Rep Math Over Visual Guessing**: Never judge 3D fit by eyeballing 2D coordinates. Always run OpenCASCADE solid boolean intersections (`&`) across:
-   - `(top_shell & bottom_shell)` — mated shell rabbet/snap clearance;
+1. **Official Native CLI + Automatic `.epro2`/Chinese-Path ASCII Sandbox**: Always drive JLCEDA Pro via its official native desktop CLI (`lceda-pro` / `easyeda-pro` v4.1.70+). When given a single-file `.epro2` archive or a Chinese/spaced `.eprj3` path, `mechpcb` automatically stages a lossless pure-ASCII, strict-`LF` `.eprj3` workspace via `epro2_importer.py`. Never use legacy browser `run api gateway` extensions or third-party `easyeda-agent` daemons, and never close editor sessions where `origin == "user"`.
+2. **Exact B-Rep Math Over Visual Guessing (Rect / Rounded / Polygon / True Circular `CIRCLE` + 8 Edge Connector Families)**: Never judge 3D fit by eyeballing 2D coordinates. Always run OpenCASCADE solid boolean intersections (`&`) across:
+   - `(top_shell & bottom_shell)` — mated shell rabbet/snap clearance (including concentric cylindrical rabbet shells for `shape_kind == "circle"`);
    - `((top_shell | bottom_shell) & pcb_step_solid)` — true STEP substrate fit;
    - `((top_shell | bottom_shell) & component_envelopes)` — per-designator culprit attribution;
-   - `((top_shell | bottom_shell | pcb_step_solid) & connector_plug_sweeps)` — external cable overmould insertion corridor (e.g., `12.8 × 7.0 mm` USB Type-C plug housing with `1.65 mm` free tongue).
-3. **Surgical Incremental ECO & Assembly Trap Auto-Remediation**: Preserve all unaffected components and copper traces. Automatically diagnose and remediate:
-   - `boss_collar_interference` — push corner passive/component along obstacle-clear vector + dogleg local reroute;
+   - `((top_shell | bottom_shell | pcb_step_solid) & connector_plug_sweeps)` — external cable overmould insertion corridors across all 8 JLC connector families (`usb_c`, `micro_usb`, `usb_a`, `dc_jack`, `audio_jack`, `rj45`, `sd_card`, `terminal_block`).
+3. **2D 8-Direction Polar Surgical ECO, Silkscreen Follow & Assembly Trap Auto-Remediation**: Preserve all unaffected components and copper traces. Automatically diagnose and remediate:
+   - `boss_collar_interference` — 2D 8-direction multi-step polar escape search + dogleg local reroute + silkscreen designator anti-pad-overlap nudge;
    - `TRAP_RECESSED_CONNECTOR` — push overly-inset USB-C/edge connector to `0.15 mm` edge inset + local reroute;
    - `TRAP_EDGE_STARVED_HOLE` — switch fastening to `hybrid`/`snap_fit` with conformal trimmed boss;
    - `TRAP_SEALED_THERMAL_HOTSPOT` — cut top convection louver grilles above `>= 500 mW` power ICs;
@@ -60,11 +60,11 @@ uv run mechpcb eval-vendor \
   --host "<AgentHostName>"
 ```
 
-Individual modular subcommands (`extract`, `generate-shell`, `check-collision`, `solve-eco`, `pack-manufacture`, `build-dashboard`, `mcp`) can also be invoked independently for step-by-step inspection.
+Individual modular subcommands (`import-epro2`, `extract`, `generate-shell`, `check-collision`, `solve-eco`, `pack-manufacture`, `export-panel`, `build-dashboard`, `mcp`) can also be invoked independently for step-by-step inspection.
 
 ## Dual-Mode MCP Server Integration (`mechpcb mcp`)
 
-Agent hosts supporting the Model Context Protocol (Claude Code, Cursor, Google Antigravity, Trae, Doubao Work, JLCEDA Agent) can also connect directly via `stdio` JSON-RPC 2.0 (`uv run mechpcb mcp --print-config` prints the host config) to call fine-grained reasoning tools: `mechpcb_doctor`, `mechpcb_extract_ir`, `mechpcb_diagnose_feasibility_and_traps`, `mechpcb_generate_enclosure`, `mechpcb_check_3d_collision`, `mechpcb_apply_surgical_eco`, `mechpcb_pack_and_backfill`, and `mechpcb_run_closed_loop_pipeline`.
+Agent hosts supporting the Model Context Protocol (Claude Code, Cursor, Google Antigravity, Trae, Doubao Work, JLCEDA Agent) can also connect directly via `stdio` JSON-RPC 2.0 (`uv run mechpcb mcp --print-config` prints the host config) to call 10 fine-grained reasoning tools: `mechpcb_doctor`, `mechpcb_import_epro2`, `mechpcb_extract_ir`, `mechpcb_diagnose_feasibility_and_traps`, `mechpcb_generate_enclosure`, `mechpcb_check_3d_collision`, `mechpcb_apply_surgical_eco`, `mechpcb_pack_and_backfill`, `mechpcb_export_front_panel`, and `mechpcb_run_closed_loop_pipeline`.
 
 ## Benchmark Test Suite (For Multi-Model Compatibility Verification)
 

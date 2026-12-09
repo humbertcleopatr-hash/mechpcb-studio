@@ -15,6 +15,7 @@
         ],
         "ripped_segments": 10,
         "routed_segments": 10,
+        "silkscreen_cleared": false,
         "swapped_height_mm": null,
         "swapped_lcsc_part": null,
         "swap_note": ""
@@ -78,7 +79,7 @@
     "erc_clean": true,
     "rolled_back": false
   },
-  "before_interference_mm3": 88.7728,
+  "before_interference_mm3": 88.83352,
   "after_interference_mm3": 0.0,
   "zero_interference_pass": true,
   "physical_drc_clean": true,

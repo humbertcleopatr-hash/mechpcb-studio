@@ -1,19 +1,19 @@
 {
   "zero_interference_pass": false,
-  "total_interference_mm3": 88.7728,
+  "total_interference_mm3": 88.83352,
   "shell_to_shell_interference_mm3": 0.0,
   "pcb_substrate_interference_mm3": 0.0,
   "components_interference_mm3": 0.0,
-  "plug_corridor_interference_mm3": 88.7728,
+  "plug_corridor_interference_mm3": 88.83352,
   "plug_corridor_blocked": true,
   "colliding_components": [],
   "plug_corridor_checks": [
     {
       "connector": "J1",
-      "top_shell_block_mm3": 16.64958,
-      "bottom_shell_block_mm3": 22.27341,
-      "pcb_block_mm3": 49.84981,
-      "blocked_volume_mm3": 88.7728,
+      "top_shell_block_mm3": 16.65828,
+      "bottom_shell_block_mm3": 22.30092,
+      "pcb_block_mm3": 49.87432,
+      "blocked_volume_mm3": 88.83352,
       "pluggable": false
     }
   ],

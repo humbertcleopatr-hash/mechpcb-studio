@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="88.58mm" height="68.58mm" viewBox="-4.00 -4.00 88.58 68.58">
+  <rect x="-1000" y="-1000" width="3000" height="3000" fill="#0b1120"/>
+  <rect x="0" y="0" width="80.575" height="60.575" rx="1.717" ry="1.717" fill="#162032" fill-opacity="0.92" stroke="#38bdf8" stroke-width="0.35"/>
+  <rect x="3.287" y="3.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="43.287" y="43.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="63.287" y="43.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="23.287" y="3.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="43.287" y="3.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="3.287" y="23.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="23.287" y="23.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="43.287" y="23.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="63.287" y="23.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="3.287" y="43.287" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <rect x="23.287" y="43.288" width="14.000" height="14.000" rx="0.3" ry="0.3" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/>
+  <circle cx="70.287" cy="10.288" r="3.750" fill="#0b1120" stroke="#f43f5e" stroke-width="0.26"/><text x="70.287" y="15.838" text-anchor="middle" fill="#e2e8f0" font-family="monospace" font-size="1.4">SW1</text>
+  <text x="2.4" y="58.775" fill="#94a3b8" font-family="monospace" font-size="1.45">MECHPCB minekey-keypad (80.6x60.6mm)</text>
+</svg>

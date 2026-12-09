@@ -1,6 +1,6 @@
 # MechPCB Studio 机电三维零干涉闭环核验报告 —— `prompt-badge-4layer`
 
-> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.3.0`
+> **赛事标签**：`#嘉立创EDA AI生态热身赛` | **引擎版本**：`MechPCB Studio v0.4.0`
 
 ## 1. ECAD 工程提取与 2D↔3D 坐标系自动校准
 
@@ -33,9 +33,20 @@
 | **外部线材插头扫掠通道 `(Plug Sweep)`** | **`0.0000 mm³`** | **`0.0000 mm³`** | **PASS** |
 | **总计三维实体干涉体积** | **`0.0000 mm³`** | **`0.0000 mm³`** | **ZERO-INTERFERENCE PASS** |
 
-## 5. 双平台量产交付包与 3D 外壳回填清单
+## 5. 嘉立创全集团六位一体生态制造就绪度与一站式核价
+
+| 生态环节 | 就绪判定 / 规格明细 | 参考打样成本 / 说明 |
+| :--- | :--- | :--- |
+| **① 嘉立创 PCB 免费打样券资格** | ✅ **符合免费打样券** (`96.49×49.50 mm`, 4 层) | `≈ ¥0.00`（符合嘉立创 ≤100×100mm 4层板每月免费打样券规范（板费 ≈ ¥0.00）） |
+| **② 立创商城 / 嘉立创 SMT 贴片编码** | 已绑定 `Cxxxxxx` 现货编号 `0 / 295` 颗 (`0.0%`) | 示例：待立创商城 BOM 一键配单 |
+| **③ 嘉立创三维猴 3D 打印外壳** | 9600 光敏树脂 `29.62 g` / PA12 尼龙 `25.35 g` / PLA `31.13 g` | **树脂 `≈ ¥17.77`** / 尼龙 `≈ ¥27.89` |
+| **④ 嘉立创 EDA `.epcb2` 原生 3D 外壳** | Strict `LF` + 官方 `validate.js` Schema 100% 合规 | 随时支持 `--backfill-shell` 一键合成回填 |
+| **⑤ 嘉立创面板定制 (亚克力/PET)** | `97.09×50.10 mm`（激光开孔 `3` 处 + 透明视窗 `1` 处） | `≈ ¥15.00`（1.5mm / 2.0mm 嘉立创定制透明亚克力背印面板（视窗留白透明 + 底色丝印遮光）） |
+| **⑥ 硬件整机一站式打样总估算** | **裸板 + 三维猴光敏树脂外壳 `≈ ¥17.77`** | 含定制亚克力前面板全套 **`≈ ¥32.77`** |
+
+## 6. 双平台量产交付包、定制面板 DXF 与 3D 外壳回填清单
 
 - 机电中间表示：`D:/jlc-contest/03-mechpcb-studio/examples/oshwhub_real_world_showcase/prompt-badge-4layer/mecad_ir.json`
 - 装配态整机 STEP：`examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_assembled.step`
 - 嘉立创三维猴直传打印态下壳 / 上壳 STL：`examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_bottom_print.stl` / `examples/oshwhub_real_world_showcase/prompt-badge-4layer/mcad/enclosure_top_print.stl`
-- 嘉立创 EDA `.epcb2` 完整原生 3D 外壳回填：`examples/oshwhub_real_world_showcase/prompt-badge-4layer/eprj3_with_3d_shell/prompt-badge-4layer/pcb/PCB1.epcb2` (`SHELL id = 4e9d4c5817c04312`, 合成 `7` 个原生 3D 壳体/螺柱/开孔图元, 原生导出校验 `533689 bytes`)
+- 嘉立创面板定制 1:1 激光切割工程图 (`DXF` / `SVG`)：`examples/oshwhub_real_world_showcase/prompt-badge-4layer/panel_jlc/front_panel_acrylic.dxf` / `examples/oshwhub_real_world_showcase/prompt-badge-4layer/panel_jlc/front_panel_preview.svg`
