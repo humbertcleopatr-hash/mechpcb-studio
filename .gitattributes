@@ -12,3 +12,6 @@
 *.yml   text eol=lf
 *.html  text eol=lf
 *.js    text eol=lf
+*.dxf   text eol=lf
+*.svg   text eol=lf
+*.toml  text eol=lf
